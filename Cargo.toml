@@ -8,7 +8,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.100"
 homepage = "https://github.com/seferino-fernandez/profilarr-rs#readme"
@@ -39,8 +39,8 @@ httpdate = "1.0.3"
 insta = { version = "1.49.0", features = ["json", "yaml"] }
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 predicates = "3.1.4"
-profilarr-catalog = { path = "crates/profilarr-catalog", version = "0.1.0" }
-profilarr-core = { path = "crates/profilarr-core", version = "0.1.0" }
+profilarr-catalog = { path = "crates/profilarr-catalog", version = "0.1.1" }
+profilarr-core = { path = "crates/profilarr-core", version = "0.1.1" }
 reqwest = {
   version = "0.13.5",
   features = [
