@@ -1,0 +1,90 @@
+id: comment-hygiene
+snapshots:
+  "/* Phase 2 handles uploads. */\nfn phase() {}":
+    labels:
+    - source: /* Phase 2 handles uploads. */
+      style: primary
+      start: 0
+      end: 30
+  "/* This used to panic. */\nfn used_to() {}":
+    labels:
+    - source: /* This used to panic. */
+      style: primary
+      start: 0
+      end: 25
+  "/* XXX hack */\nfn xxx_block() {}":
+    labels:
+    - source: /* XXX hack */
+      style: primary
+      start: 0
+      end: 14
+  "/* fixed by #7 */\nfn block_issue() {}":
+    labels:
+    - source: "/* fixed by #7 */"
+      style: primary
+      start: 0
+      end: 17
+  "// Follow-up: split this.\nfn follow_up() {}":
+    labels:
+    - source: "// Follow-up: split this."
+      style: primary
+      start: 0
+      end: 25
+  "// Stage one only covers reads.\nfn stage() {}":
+    labels:
+    - source: // Stage one only covers reads.
+      style: primary
+      start: 0
+      end: 31
+  "// TODO: handle paging.\nfn todo_line() {}":
+    labels:
+    - source: "// TODO: handle paging."
+      style: primary
+      start: 0
+      end: 23
+  "// The cache is no longer needed.\nfn no_longer() {}":
+    labels:
+    - source: // The cache is no longer needed.
+      style: primary
+      start: 0
+      end: 33
+  "// This previously returned a list.\nfn previously() {}":
+    labels:
+    - source: // This previously returned a list.
+      style: primary
+      start: 0
+      end: 35
+  "// see #12\nfn issue() {}":
+    labels:
+    - source: "// see #12"
+      style: primary
+      start: 0
+      end: 10
+  "/// Later stages add writes.\nfn later_stage() {}":
+    labels:
+    - source: |
+        /// Later stages add writes.
+      style: primary
+      start: 0
+      end: 29
+  "/// The default was changed to JSON.\nfn was_changed() {}":
+    labels:
+    - source: |
+        /// The default was changed to JSON.
+      style: primary
+      start: 0
+      end: 37
+  "/// Tracked in #63.\nfn doc_issue() {}":
+    labels:
+    - source: |
+        /// Tracked in #63.
+      style: primary
+      start: 0
+      end: 20
+  "/// fixme: wrong order.\nfn fixme_doc() {}":
+    labels:
+    - source: |
+        /// fixme: wrong order.
+      style: primary
+      start: 0
+      end: 24

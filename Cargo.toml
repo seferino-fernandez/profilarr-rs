@@ -1,0 +1,193 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/profilarr-catalog",
+  "crates/profilarr-cli",
+  "crates/profilarr-core",
+  "crates/profilarr-mcp",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+homepage = "https://github.com/seferino-fernandez/profilarr-rs#readme"
+repository = "https://github.com/seferino-fernandez/profilarr-rs"
+license = "MIT"
+
+[workspace.dependencies]
+anstream = "1.0.1"
+anstyle = "1.0.15"
+anyhow = "1.0.105"
+assert_cmd = "2.2.2"
+bytes = "1.12.2"
+clap = { version = "4.6.10", features = ["derive"] }
+clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
+clap_complete_nushell = "4.6.3"
+clap_mangen = "0.3.4"
+clap-verbosity-flag = {
+  version = "3.0.4",
+  default-features = false,
+  features = [
+    "tracing",
+  ]
+}
+comfy-table = "8.0.1"
+dirs = "7.0.0"
+http = "1.6.0"
+httpdate = "1.0.3"
+insta = { version = "1.49.0", features = ["json", "yaml"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+predicates = "3.1.4"
+profilarr-catalog = { path = "crates/profilarr-catalog", version = "0.1.0" }
+profilarr-core = { path = "crates/profilarr-core", version = "0.1.0" }
+reqwest = {
+  version = "0.13.5",
+  features = [
+    "brotli",
+    "deflate",
+    "gzip",
+    "json",
+    "multipart",
+    "query",
+    "stream",
+  ]
+}
+rmcp = {
+  version = "3.16.0",
+  default-features = false,
+  features = [
+    "base64",
+    "elicitation",
+    "macros",
+    "request-state",
+    "schemars",
+    "server",
+    "transport-io",
+  ]
+}
+schemars = { version = "1.2.3", features = ["uuid1"] }
+secrecy = { version = "0.10.3", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde_with = {
+  version = "3.25.0",
+  default-features = false,
+  features = [
+    "macros",
+    "std",
+  ]
+}
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = {
+  version = "1.55.0",
+  features = [
+    "fs",
+    "io-util",
+    "macros",
+    "net",
+    "rt-multi-thread",
+    "signal",
+    "sync",
+    "time",
+  ]
+}
+tokio-util = { version = "0.7.20", features = ["io"] }
+toml = "1.2.3"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+url = "2.5.9"
+uuid = { version = "1.29.3", features = ["serde", "v4"] }
+wiremock = "0.6.5"
+
+[workspace.lints.clippy]
+# Public accessors and builders do not need a must_use annotation on every return value.
+must_use_candidate = "allow"
+pedantic = { level = "warn", priority = -1 }
+# Domain names such as config/configs and request/response remain readable together.
+similar_names = "allow"
+
+clone_on_ref_ptr = "warn"
+cognitive_complexity = "warn"
+excessive_nesting = "warn"
+exit = "warn"
+infinite_loop = "warn"
+mod_module_files = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+redundant_clone = "warn"
+shadow_unrelated = "warn"
+wildcard_enum_match_arm = "warn"
+
+arithmetic_side_effects = "warn"
+expect_used = "warn"
+get_unwrap = "warn"
+indexing_slicing = "warn"
+panic = "warn"
+panic_in_result_fn = "warn"
+string_slice = "warn"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+unwrap_in_result = "warn"
+unwrap_used = "warn"
+
+assertions_on_result_states = "warn"
+let_underscore_must_use = "warn"
+map_err_ignore = "warn"
+unused_result_ok = "warn"
+
+mem_forget = "warn"
+multiple_unsafe_ops_per_block = "warn"
+undocumented_unsafe_blocks = "warn"
+unnecessary_safety_comment = "warn"
+unnecessary_safety_doc = "warn"
+
+float_cmp_const = "warn"
+lossy_float_literal = "warn"
+
+dbg_macro = "warn"
+debug_assert_with_mut_call = "warn"
+infallible_try_from = "warn"
+rc_mutex = "warn"
+
+too_long_first_doc_paragraph = "warn"
+
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+unsafe_code = "forbid"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.rustdoc]
+bare_urls = "deny"
+broken_intra_doc_links = "deny"
+invalid_html_tags = "deny"
+invalid_rust_codeblocks = "deny"
+missing_crate_level_docs = "deny"
+private_intra_doc_links = "deny"
+redundant_explicit_links = "deny"
+unescaped_backticks = "deny"
+
+[profile.release]
+opt-level = 3
+strip = true
+lto = true
+codegen-units = 1
+
+[profile.mutants]
+inherits = "test"
+debug = "none"
+
+# Retain debug information for samply/perf.
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = false

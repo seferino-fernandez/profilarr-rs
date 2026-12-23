@@ -1,0 +1,77 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(&leaf, &ran.out)"
+---
+Partially update one linked configuration database
+
+Usage: profilarr databases update [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+          Positive database identifier returned by the database list
+
+Options:
+      --name <NAME>
+          Replacement display name
+
+      --pat <PERSONAL_ACCESS_TOKEN>
+          Replacement GitHub personal access token
+
+      --git-user-name <GIT_USER_NAME>
+          Replacement Git author name
+
+      --git-user-email <GIT_USER_EMAIL>
+          Replacement Git author email
+
+      --sync-strategy <SYNC_STRATEGY>
+          Replacement auto-sync interval in minutes
+
+      --auto-pull <AUTO_PULL>
+          Replacement automatic-pull state
+          
+          [possible values: true, false]
+
+      --local-ops-enabled <LOCAL_OPS_ENABLED>
+          Replacement local-operations state
+          
+          [possible values: true, false]
+
+      --conflict-strategy <CONFLICT_STRATEGY>
+          Replacement conflict policy
+          
+          [possible values: override, align, ask]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Global options:
+  -o, --output <OUTPUT>
+          Output format
+
+          Possible values:
+          - table: Human-readable table (default)
+          - json:  JSON (pretty-printed)
+          - csv:   CSV with a header row
+          
+          [default: table]
+
+      --config <CONFIG>
+          Path to config.toml [env: PROFILARR_CONFIG]
+
+      --base-url <BASE_URL>
+          Override the upstream base URL [env: PROFILARR_BASE_URL]
+
+      --api-key <API_KEY>
+          Override the API key [env: PROFILARR_API_KEY]
+          
+          Prefer the variable or config: a key on the command line shows in process listings such as `ps`.
+
+  -v, --verbose...
+          Increase logging verbosity
+
+  -q, --quiet...
+          Decrease logging verbosity
+
+  -y, --yes
+          Run a destructive command without asking for confirmation
+␄

@@ -1,0 +1,17 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Profilarr",
+    "version": "2.1.0"
+  },
+  "paths": {
+    "/api/v1/status": {
+      "get": {}
+    }
+  }
+}
+␄

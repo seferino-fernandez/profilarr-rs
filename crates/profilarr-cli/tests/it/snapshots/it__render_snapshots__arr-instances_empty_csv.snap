@@ -1,0 +1,6 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+ID,Name,Type,Detected API,URL,Enabled,Refresh Minutes
+␄

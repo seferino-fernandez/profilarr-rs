@@ -1,0 +1,6 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+Filename,Created,Bytes,Size
+␄

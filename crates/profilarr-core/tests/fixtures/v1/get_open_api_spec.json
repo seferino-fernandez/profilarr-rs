@@ -1,0 +1,12 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Profilarr",
+    "version": "2.1.0"
+  },
+  "paths": {
+    "/api/v1/status": {
+      "get": {}
+    }
+  }
+}

@@ -1,0 +1,9 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
++----+------+------------+---------+--------------+-----------+---------+---------+
+| ID | Name | Repository | Enabled | Sync Minutes | Auto Pull | Private | Has PAT |
++=================================================================================+
++----+------+------------+---------+--------------+-----------+---------+---------+
+␄

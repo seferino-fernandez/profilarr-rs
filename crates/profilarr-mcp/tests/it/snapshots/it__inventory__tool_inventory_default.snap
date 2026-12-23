@@ -1,0 +1,192 @@
+---
+source: crates/profilarr-mcp/tests/it/inventory.rs
+expression: "inventory(&tools_for(&InMemory::new())).await"
+---
+tool: profilarr_create_backup
+cli: backups create
+title: Create Profilarr backup
+read_only: false
+destructive: false
+idempotent: false
+open_world: false
+properties: absent
+required: []
+
+tool: profilarr_create_database
+cli: databases create
+title: Create linked database
+read_only: false
+destructive: false
+idempotent: false
+open_world: true
+properties: [auto_pull, branch, conflict_strategy, git_user_email, git_user_name, local_ops_enabled, name, personal_access_token, repository_url, sync_strategy]
+required: [name, repository_url]
+
+tool: profilarr_delete_backup
+cli: backups delete
+title: Delete Profilarr backup
+read_only: false
+destructive: true
+idempotent: true
+open_world: false
+properties: [filename]
+required: [filename]
+
+tool: profilarr_delete_database
+cli: databases delete
+title: Delete linked database
+read_only: false
+destructive: true
+idempotent: true
+open_world: false
+properties: [id]
+required: [id]
+
+tool: profilarr_get_announcement
+cli: announcements get
+title: Get Profilarr announcement
+read_only: false
+destructive: false
+idempotent: true
+open_world: false
+properties: [id, verbose]
+required: [id]
+
+tool: profilarr_get_backup_settings
+cli: settings get
+title: Get backup settings
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: absent
+required: []
+
+tool: profilarr_get_database
+cli: databases get
+title: Get linked database
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [id, verbose]
+required: [id]
+
+tool: profilarr_get_health
+cli: system health
+title: Get Profilarr health
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: absent
+required: []
+
+tool: profilarr_get_job
+cli: jobs get
+title: Get Profilarr job
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [id, verbose]
+required: [id]
+
+tool: profilarr_get_openapi_summary
+cli: system openapi
+title: Get OpenAPI summary
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: absent
+required: []
+
+tool: profilarr_get_status
+cli: system status
+title: Get Profilarr status
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [verbose]
+required: []
+
+tool: profilarr_list_announcements
+cli: announcements list
+title: List Profilarr announcements
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [verbose]
+required: []
+
+tool: profilarr_list_arr_instances
+cli: arr-instances list
+title: List connected Arr instances
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [verbose]
+required: []
+
+tool: profilarr_list_backups
+cli: backups list
+title: List Profilarr backups
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [verbose]
+required: []
+
+tool: profilarr_list_databases
+cli: databases list
+title: List linked databases
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [verbose]
+required: []
+
+tool: profilarr_sync_database
+cli: databases sync
+title: Synchronize linked database
+read_only: false
+destructive: false
+idempotent: false
+open_world: true
+properties: [id]
+required: [id]
+
+tool: profilarr_update_backup_settings
+cli: settings update
+title: Update backup settings
+read_only: false
+destructive: true
+idempotent: true
+open_world: false
+properties: [enabled, retention_days, schedule]
+required: []
+
+tool: profilarr_update_database
+cli: databases update
+title: Update linked database
+read_only: false
+destructive: false
+idempotent: true
+open_world: false
+properties: [auto_pull, conflict_strategy, git_user_email, git_user_name, id, local_ops_enabled, name, personal_access_token, sync_strategy]
+required: [id]
+
+tool: absent
+cli: jobs wait
+
+tool: absent
+cli: backups download
+
+tool: absent
+cli: backups upload

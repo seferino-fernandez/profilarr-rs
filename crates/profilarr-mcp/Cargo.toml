@@ -1,0 +1,63 @@
+[package]
+name = "profilarr-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Model Context Protocol server for Profilarr configuration management"
+readme = "README.md"
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+keywords = ["llm", "mcp", "profilarr", "radarr", "sonarr"]
+categories = ["command-line-utilities"]
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/profilarr-mcp-{ target }.tar.gz"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/profilarr-mcp-{ target }.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/profilarr-mcp-{ target }.zip"
+pkg-fmt = "zip"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[[bin]]
+name = "profilarr-mcp"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap = { workspace = true }
+clap_complete = { workspace = true }
+clap_complete_nushell = { workspace = true }
+clap_mangen = { workspace = true }
+clap-verbosity-flag = { workspace = true }
+profilarr-catalog = { workspace = true, features = ["mcp"] }
+profilarr-core = { workspace = true, features = ["schema"] }
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+insta.workspace = true
+predicates.workspace = true
+profilarr-catalog = { workspace = true, features = ["cli", "mcp"] }
+profilarr-core = { workspace = true, features = ["test-util"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

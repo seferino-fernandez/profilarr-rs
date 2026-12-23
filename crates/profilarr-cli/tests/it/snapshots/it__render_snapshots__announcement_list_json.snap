@@ -1,0 +1,13 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+[
+  {
+    "id": "01K8000000000000000000000B",
+    "title": "API migration",
+    "severity": "warning",
+    "publishedAt": "2026-07-21T12:00:00Z"
+  }
+]
+␄

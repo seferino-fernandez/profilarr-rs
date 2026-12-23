@@ -1,0 +1,10 @@
+{
+  "id": 45,
+  "jobType": "pcd.sync",
+  "status": "queued",
+  "source": "schedule",
+  "createdAt": "2026-07-21T12:00:00Z",
+  "startedAt": null,
+  "finishedAt": null,
+  "result": null
+}

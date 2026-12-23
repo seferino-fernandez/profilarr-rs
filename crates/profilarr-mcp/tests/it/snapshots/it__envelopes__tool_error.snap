@@ -1,0 +1,17 @@
+---
+source: crates/profilarr-mcp/tests/it/envelopes.rs
+expression: response
+---
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "database 7 not found (404)"
+      }
+    ],
+    "isError": true
+  }
+}

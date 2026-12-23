@@ -1,0 +1,12 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+{
+  "id": 45,
+  "jobType": "pcd.sync",
+  "queueStatus": "queued",
+  "source": "schedule",
+  "createdAt": "2026-07-21T12:00:00Z"
+}
+␄

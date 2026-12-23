@@ -1,0 +1,112 @@
+---
+source: crates/profilarr-mcp/tests/it/inventory.rs
+expression: "inventory(&read_only_tools(&InMemory::new())).await"
+---
+tool: profilarr_get_backup_settings
+cli: settings get
+title: Get backup settings
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: absent
+required: []
+
+tool: profilarr_get_database
+cli: databases get
+title: Get linked database
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [id, verbose]
+required: [id]
+
+tool: profilarr_get_health
+cli: system health
+title: Get Profilarr health
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: absent
+required: []
+
+tool: profilarr_get_job
+cli: jobs get
+title: Get Profilarr job
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [id, verbose]
+required: [id]
+
+tool: profilarr_get_openapi_summary
+cli: system openapi
+title: Get OpenAPI summary
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: absent
+required: []
+
+tool: profilarr_get_status
+cli: system status
+title: Get Profilarr status
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [verbose]
+required: []
+
+tool: profilarr_list_announcements
+cli: announcements list
+title: List Profilarr announcements
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [verbose]
+required: []
+
+tool: profilarr_list_arr_instances
+cli: arr-instances list
+title: List connected Arr instances
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [verbose]
+required: []
+
+tool: profilarr_list_backups
+cli: backups list
+title: List Profilarr backups
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [verbose]
+required: []
+
+tool: profilarr_list_databases
+cli: databases list
+title: List linked databases
+read_only: true
+destructive: false
+idempotent: true
+open_world: false
+properties: [verbose]
+required: []
+
+tool: absent
+cli: jobs wait
+
+tool: absent
+cli: backups download
+
+tool: absent
+cli: backups upload

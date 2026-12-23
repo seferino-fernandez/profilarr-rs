@@ -1,0 +1,12 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+{
+  "schedule": "daily",
+  "retentionDays": 7,
+  "enabled": true,
+  "includeDatabase": false,
+  "compressionEnabled": true
+}
+␄

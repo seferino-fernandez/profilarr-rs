@@ -1,0 +1,54 @@
+# Example profilarr configuration.
+#
+# Copy to ~/.config/profilarr/config.toml, or pass --config or set
+# PROFILARR_CONFIG. Each key below names the environment variable that
+# overrides it. Precedence, highest first: command-line flag, PROFILARR_*
+# environment variable, PROFILARR_*_FILE environment variable, this file,
+# built-in default. Every key is optional.
+
+# Profilarr base URL; http or https only, no user:password.
+# Env: PROFILARR_BASE_URL. Default: "http://localhost:6868".
+base_url = "http://localhost:6868"
+
+# API key, sent as the X-Api-Key header. An empty value is an error.
+# Env: PROFILARR_API_KEY. Default: none.
+# api_key = "your-api-key"
+
+# File holding the API key, read at load time and trimmed. Set either api_key
+# or api_key_file, not both.
+# Env: PROFILARR_API_KEY_FILE. Default: none.
+# api_key_file = "/run/secrets/profilarr-api-key"
+
+[log]
+# One of "trace", "debug", "info", "warn" or "error".
+# Env: PROFILARR_LOG_LEVEL. Default: "error" for the CLI, "info" for the MCP
+# server.
+# level = "info"
+
+[http]
+# Whole seconds allowed for each request, including its response body.
+# Env: PROFILARR_HTTP_TIMEOUT_SECS. Default: 30.
+timeout_secs = 30
+
+# Whole seconds allowed for backup download, backup upload and database
+# creation, in place of timeout_secs.
+# Env: PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS. Default: 300.
+transfer_timeout_secs = 300
+
+[mcp]
+# Cap in bytes on a whole serialized tool result, structuredContent and text
+# together; a larger result becomes a response_too_large tool error saying
+# how to narrow the call.
+# Env: PROFILARR_MCP_MAX_RESPONSE_BYTES. Default: 65536 (64 KiB).
+# max_response_bytes = 65536
+
+# When destructive tools ask the client to confirm: "auto" confirms with
+# clients that support form elicitation and runs directly for others,
+# "require" refuses destructive tools for clients that cannot confirm, and
+# "off" never asks.
+# Env: PROFILARR_MCP_CONFIRM_DESTRUCTIVE. Default: "auto".
+# confirm_destructive = "auto"
+
+# Hide write tools and refuse their calls. The --read-only flag also enables it.
+# Env: PROFILARR_MCP_READ_ONLY. Default: false.
+# read_only = false

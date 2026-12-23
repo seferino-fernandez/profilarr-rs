@@ -1,0 +1,56 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(&leaf, &ran.out)"
+---
+Create a sanitized backup archive. If automatic backups are disabled, Profilarr cancels a manually created backup job ("Backups disabled"); enable automatic backups first, or follow the returned job id to see its outcome.
+
+Usage: profilarr backups create [OPTIONS]
+
+Options:
+      --wait
+          Wait for the asynchronous job to finish
+
+      --poll-interval <POLL_INTERVAL>
+          Seconds between job-status requests (default: 2; requires `--wait`)
+
+      --timeout <TIMEOUT>
+          Maximum seconds to wait for the job (default: 300; requires `--wait`)
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Global options:
+  -o, --output <OUTPUT>
+          Output format
+
+          Possible values:
+          - table: Human-readable table (default)
+          - json:  JSON (pretty-printed)
+          - csv:   CSV with a header row
+          
+          [default: table]
+
+      --config <CONFIG>
+          Path to config.toml [env: PROFILARR_CONFIG]
+
+      --base-url <BASE_URL>
+          Override the upstream base URL [env: PROFILARR_BASE_URL]
+
+      --api-key <API_KEY>
+          Override the API key [env: PROFILARR_API_KEY]
+          
+          Prefer the variable or config: a key on the command line shows in process listings such as `ps`.
+
+  -v, --verbose...
+          Increase logging verbosity
+
+  -q, --quiet...
+          Decrease logging verbosity
+
+  -y, --yes
+          Run a destructive command without asking for confirmation
+
+Examples:
+  profilarr backups create
+  profilarr backups create --wait
+␄

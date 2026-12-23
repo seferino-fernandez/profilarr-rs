@@ -1,0 +1,174 @@
+# profilarr-mcp
+
+Model Context Protocol operator server for Profilarr, built on
+[`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) 3.x and
+[`profilarr-core`](https://github.com/seferino-fernandez/profilarr-rs/tree/main/crates/profilarr-core).
+
+Implements the MCP [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)
+specification, and negotiates down to every earlier version `rmcp` supports.
+
+## Install
+
+`cargo install profilarr-mcp` or `cargo binstall profilarr-mcp` installs the
+server. The
+[project README](https://github.com/seferino-fernandez/profilarr-rs#quick-start)
+covers Homebrew and how to register it with an MCP client.
+
+## Tools
+
+| Tool | Description |
+| --- | --- |
+| `profilarr_get_health` | Current health state and timestamp |
+| `profilarr_get_status` | Aggregate system status with scheduled-job counts |
+| `profilarr_list_arr_instances` | Connected Radarr and Sonarr instances |
+| `profilarr_list_databases` | Linked configuration databases |
+| `profilarr_get_database` | One linked database by positive ID |
+| `profilarr_create_database` | Link and clone a configuration database |
+| `profilarr_update_database` | Partially update a linked database |
+| `profilarr_delete_database` | Permanently unlink a database |
+| `profilarr_sync_database` | Queue database synchronization |
+| `profilarr_get_job` | One queue entry and its latest completed run |
+| `profilarr_list_backups` | Backup archive metadata |
+| `profilarr_get_backup_settings` | Automatic backup settings |
+| `profilarr_create_backup` | Queue a sanitized backup and return its job ID |
+| `profilarr_delete_backup` | Permanently delete a server-side backup |
+| `profilarr_update_backup_settings` | Partially update backup automation settings; lowering retention deletes older archives at the next daily cleanup |
+| `profilarr_list_announcements` | Visible summaries without marking them read |
+| `profilarr_get_announcement` | Detail that marks the announcement read server-side |
+| `profilarr_get_openapi_summary` | API metadata and sorted operation inventory |
+
+All tools are service-prefixed, carry a sentence-case title in both `title`
+and `annotations.title`, and carry complete MCP annotations, taken from
+each operation's safety policy in the operation catalogue: every tool
+states `destructiveHint` explicitly (including `false` on read-only tools),
+and `profilarr_create_database` and `profilarr_sync_database` are open-world
+because they reach a remote Git repository. Destructive tools
+(`profilarr_delete_database`, `profilarr_delete_backup`, and
+`profilarr_update_backup_settings`) ask for confirmation as
+`confirm_destructive` says (see below).
+Backup upload/download remain CLI-only because MCP has no local-filesystem
+contract, and job waiting remains CLI-only because tools must not hold calls
+open while polling. Use `profilarr backups upload|download` and
+`profilarr jobs wait`.
+
+## Results
+
+List and get tools (`profilarr_list_*`, `profilarr_get_database`,
+`profilarr_get_job`, `profilarr_get_announcement` and `profilarr_get_status`)
+return a compact view of each model by default and the full model with
+`verbose: true`. A list result is `{ items, count }`; `page`, `page_size` and
+`total_records` are omitted because Profilarr's lists are unpaged. Every tool
+advertises an output schema; a list or get tool's schema accepts the compact
+view or the full model. Input schemas stay within 4 KiB and output schemas
+within 8 KiB, and every object in them is closed.
+
+Identifiers and names are validated before any request: database and job IDs
+must be positive integers, an announcement ID one path segment, and a backup
+filename a single `backup-*.tar.gz` segment. `sync_strategy` must not be
+negative and `retention_days` must be 1 to 365.
+
+## Calls
+
+Every call of a known tool passes the same checks, in order, before anything
+reaches Profilarr: in read-only mode a write tool is refused; an argument the
+tool does not declare is rejected; the arguments are decoded and validated;
+then a destructive tool is confirmed. Only then does the tool run. Its result
+is redacted once and capped by `max_response_bytes`.
+
+Every failure is a tool result with `isError: true`, never a protocol error;
+only an unknown tool name is a protocol error. The text is the error's public
+message, plus Profilarr's own `message`, `detail` or `error` text for a
+rejected or forbidden request. It never carries a URL, a response body, a
+decoder message or a cause chain. When the request may have reached Profilarr
+without an answer (a timeout, or a response that could not be decoded), the
+text says to list before retrying; when a job is still queued or running, it
+says to poll with `profilarr_get_job`.
+
+## Transport
+
+The server speaks MCP over stdio: the MCP client launches `profilarr-mcp` as a
+subprocess and exchanges JSON-RPC messages on its stdin and stdout. Logs go to
+stderr.
+
+```shell
+profilarr-mcp
+```
+
+### Protocol versions
+
+| Negotiated version | Behavior |
+| --- | --- |
+| `2026-07-28` | Results carry `resultType`, and `tools/list` carries SEP-2549 `ttlMs` / `cacheScope` hints. |
+| `2025-11-25` and older | Legacy wire shape preserved - no `resultType`. |
+
+### Destructive-tool confirmation
+
+A client that advertises form elicitation is asked to confirm a destructive
+tool using the mechanism its negotiated protocol version supports:
+
+- **Protocol `2026-07-28` and newer:** stateless sealed MRTR round-trip. The
+  server answers with an input request and a sealed `requestState`, valid for
+  300 s and bound to the tool name and the exact arguments. An accepted
+  confirmation runs the tool once; replaying it is refused. A declined or
+  cancelled confirmation runs nothing and can be answered again.
+- **Protocol `2025-06-18` through `2025-11-25`:** server-initiated form
+  elicitation (`elicitation/create`) with a 300 s timeout. Only an `accept`
+  answer with `confirm: true` runs the tool; decline, cancel, timeout, or
+  elicitation error returns a `confirmation_declined` tool error.
+
+`[mcp] confirm_destructive` (or `PROFILARR_MCP_CONFIRM_DESTRUCTIVE`) chooses
+the mode:
+
+| Mode | Client that can elicit | Client that cannot |
+| --- | --- | --- |
+| `auto` (default) | asked to confirm | runs directly |
+| `require` | asked to confirm | refused |
+| `off` | runs directly | runs directly |
+
+## Library
+
+The crate is also a library. `command()` returns the server's clap command
+line. `AppTools::new(client, &McpConfig)` builds the
+tool handler around a `profilarr_core::ProfilarrClient`; it implements rmcp's
+`ServerHandler`, so it can be served on any rmcp transport, such as an
+in-memory pipe in tests. `McpConfig` and `ConfirmDestructive` carry the
+settings described under Configuration.
+
+## Configuration
+
+Configure the upstream client with `PROFILARR_BASE_URL` and
+`PROFILARR_API_KEY`; MCP-specific settings use the `[mcp]` table and the
+`PROFILARR_MCP_*` namespace. Without an API key the server still starts:
+`profilarr_get_health` works, and every other tool returns a tool error
+saying no API key is configured, without sending a request.
+
+| Setting | Environment variable | Default | CLI |
+| --- | --- | --- | --- |
+| `max_response_bytes` | `PROFILARR_MCP_MAX_RESPONSE_BYTES` | `65536` (64 KiB) | none |
+| `confirm_destructive` | `PROFILARR_MCP_CONFIRM_DESTRUCTIVE` | `auto` | none |
+| `read_only` | `PROFILARR_MCP_READ_ONLY` | `false` | `--read-only` |
+
+`max_response_bytes` bounds the whole serialized tool result, its
+`structuredContent` and text together. A larger result becomes a
+`response_too_large` tool error that says how to narrow the call.
+
+Read-only mode advertises only read-only tools and refuses write-tool calls
+before argument validation or confirmation. `--read-only` enables the mode above environment
+and TOML settings; without the flag, environment overrides TOML, then defaults.
+
+Upstream HTTP timeouts are request (`[http] timeout_secs`,
+`PROFILARR_HTTP_TIMEOUT_SECS`, 30 s) and transfer
+(`transfer_timeout_secs`, `PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS`, 300 s);
+connecting is limited to a fixed 10 s. The
+transfer timeout applies only to backup download and upload and to database
+creation, so here only `profilarr_create_database` uses it; when that tool
+times out, call `profilarr_list_databases` before retrying.
+See the repository's
+[`config.toml.example`](https://github.com/seferino-fernandez/profilarr-rs/blob/main/config.toml.example).
+
+Shell completion scripts and man pages are generated with:
+
+```shell
+profilarr-mcp completions zsh > ~/.zsh/completions/_profilarr-mcp
+profilarr-mcp man ~/.local/share/man/man1
+```

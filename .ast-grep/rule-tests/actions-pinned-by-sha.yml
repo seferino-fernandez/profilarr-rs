@@ -1,0 +1,124 @@
+id: actions-pinned-by-sha
+valid:
+  - |-
+      uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2
+  - |-
+      uses: "https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b" # v2
+  - |-
+      uses: 'https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b' # v2
+  - |-
+      - {uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b}
+  - |-
+      run: echo https://github.com/taiki-e/install-action@v2
+  - |-
+      jobs:
+        reusable:
+          uses: https://github.com/example/workflows/.github/workflows/build.yml@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      "uses": https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      'uses': https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      &a uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      !!str uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      &a !!str "uses": https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      !!str &a 'uses': https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      !<tag:yaml.org,2002:str> uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      !x uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      - ? uses
+        : https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      - ?
+          uses
+        : https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+invalid:
+  - |-
+      uses: https://github.com/taiki-e/install-action@v2
+  - |-
+      - {uses: https://github.com/taiki-e/install-action@v2}
+  - |-
+      "uses": https://github.com/taiki-e/install-action@v2
+  - |-
+      'uses': https://github.com/taiki-e/install-action@v2
+  - |-
+      uses: >-
+        https://github.com/taiki-e/install-action@v2
+  - |-
+      uses: |
+        https://github.com/taiki-e/install-action@v2
+  - |-
+      uses: "https://github.com/taiki-e/install-action@v2"
+  - |-
+      uses: 'https://github.com/taiki-e/install-action@v2'
+  - |-
+      uses: https://github.com/taiki-e/install-action@cargo-nextest
+  - |-
+      uses: https://github.com/taiki-e/install-action@1919c4a
+  - |-
+      uses: https://github.com/taiki-e/install-action@1919C4A95903D2C33E4A221102EDCA87309FC14B
+  - |-
+      uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14
+  - |-
+      uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14ba
+  - |-
+      uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b-x
+  - |-
+      uses: https://github.com/taiki-e/install-action
+  - |-
+      uses: >-
+        https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      uses: |
+        https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      &a uses: https://github.com/taiki-e/install-action@v2
+  - |-
+      !!str uses: https://github.com/taiki-e/install-action@v2
+  - |-
+      &a !!str uses: https://github.com/taiki-e/install-action@v2
+  - |-
+      !!str &a uses: https://github.com/taiki-e/install-action@v2
+  - |-
+      "\x75ses": https://github.com/taiki-e/install-action@v2
+  - |-
+      "\u0075ses": https://github.com/taiki-e/install-action@v2
+  - |-
+      "\x75ses": https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      !!str &a "uses": https://github.com/taiki-e/install-action@v2
+  - |-
+      &a !!str 'uses': https://github.com/taiki-e/install-action@v2
+  - |-
+      !<tag:yaml.org,2002:str> uses: https://github.com/taiki-e/install-action@v2
+  - |-
+      !x uses: https://github.com/taiki-e/install-action@v2
+  - |-
+      "na\u006de": build
+  - |-
+      - {"na\u006de": build}
+  - |-
+      - ? |-
+          uses
+        : https://github.com/taiki-e/install-action@v2
+  - |-
+      - ? >-
+          uses
+        : https://github.com/taiki-e/install-action@v2
+  - |-
+      - ? &a |-
+          uses
+        : https://github.com/taiki-e/install-action@v2
+  - |-
+      - ? |-
+          uses
+        : https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+  - |-
+      - ? |-
+          name
+        : build

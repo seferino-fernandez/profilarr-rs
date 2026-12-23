@@ -1,0 +1,611 @@
+id: actions-pinned-by-sha
+snapshots:
+  "!!str &a \"uses\": https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 17
+      end: 61
+    - source: "!!str"
+      style: secondary
+      start: 0
+      end: 5
+    - source: "\"uses\""
+      style: secondary
+      start: 9
+      end: 15
+    - source: "!!str &a \"uses\""
+      style: secondary
+      start: 0
+      end: 15
+    - source: "!!str &a \"uses\": https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 61
+  "!!str &a uses: https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 15
+      end: 59
+    - source: "!!str"
+      style: secondary
+      start: 0
+      end: 5
+    - source: uses
+      style: secondary
+      start: 9
+      end: 13
+    - source: "!!str &a uses"
+      style: secondary
+      start: 0
+      end: 13
+    - source: "!!str &a uses: https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 59
+  "!!str uses: https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 12
+      end: 56
+    - source: "!!str"
+      style: secondary
+      start: 0
+      end: 5
+    - source: uses
+      style: secondary
+      start: 6
+      end: 10
+    - source: "!!str uses"
+      style: secondary
+      start: 0
+      end: 10
+    - source: "!!str uses: https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 56
+  "!<tag:yaml.org,2002:str> uses: https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 31
+      end: 75
+    - source: "!<tag:yaml.org,2002:str>"
+      style: secondary
+      start: 0
+      end: 24
+    - source: uses
+      style: secondary
+      start: 25
+      end: 29
+    - source: "!<tag:yaml.org,2002:str> uses"
+      style: secondary
+      start: 0
+      end: 29
+    - source: "!<tag:yaml.org,2002:str> uses: https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 75
+  "!x uses: https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 9
+      end: 53
+    - source: "!x"
+      style: secondary
+      start: 0
+      end: 2
+    - source: uses
+      style: secondary
+      start: 3
+      end: 7
+    - source: "!x uses"
+      style: secondary
+      start: 0
+      end: 7
+    - source: "!x uses: https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 53
+  "\"\\u0075ses\": https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: "\"\\u0075ses\""
+      style: primary
+      start: 0
+      end: 11
+    - source: "\"\\u0075ses\": https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 57
+    - source: "\"\\u0075ses\""
+      style: secondary
+      start: 0
+      end: 11
+  "\"\\x75ses\": https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b":
+    labels:
+    - source: "\"\\x75ses\""
+      style: primary
+      start: 0
+      end: 9
+    - source: "\"\\x75ses\": https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b"
+      style: secondary
+      start: 0
+      end: 93
+    - source: "\"\\x75ses\""
+      style: secondary
+      start: 0
+      end: 9
+  "\"\\x75ses\": https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: "\"\\x75ses\""
+      style: primary
+      start: 0
+      end: 9
+    - source: "\"\\x75ses\": https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 55
+    - source: "\"\\x75ses\""
+      style: secondary
+      start: 0
+      end: 9
+  "\"na\\u006de\": build":
+    labels:
+    - source: "\"na\\u006de\""
+      style: primary
+      start: 0
+      end: 11
+    - source: "\"na\\u006de\": build"
+      style: secondary
+      start: 0
+      end: 18
+    - source: "\"na\\u006de\""
+      style: secondary
+      start: 0
+      end: 11
+  "\"uses\": https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 8
+      end: 52
+    - source: "\"uses\""
+      style: secondary
+      start: 0
+      end: 6
+    - source: "\"uses\": https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 52
+  "&a !!str 'uses': https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 17
+      end: 61
+    - source: "&a"
+      style: secondary
+      start: 0
+      end: 2
+    - source: "'uses'"
+      style: secondary
+      start: 9
+      end: 15
+    - source: "&a !!str 'uses'"
+      style: secondary
+      start: 0
+      end: 15
+    - source: "&a !!str 'uses': https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 61
+  "&a !!str uses: https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 15
+      end: 59
+    - source: "&a"
+      style: secondary
+      start: 0
+      end: 2
+    - source: uses
+      style: secondary
+      start: 9
+      end: 13
+    - source: "&a !!str uses"
+      style: secondary
+      start: 0
+      end: 13
+    - source: "&a !!str uses: https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 59
+  "&a uses: https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 9
+      end: 53
+    - source: "&a"
+      style: secondary
+      start: 0
+      end: 2
+    - source: uses
+      style: secondary
+      start: 3
+      end: 7
+    - source: "&a uses"
+      style: secondary
+      start: 0
+      end: 7
+    - source: "&a uses: https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 53
+  "'uses': https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 8
+      end: 52
+    - source: "'uses'"
+      style: secondary
+      start: 0
+      end: 6
+    - source: "'uses': https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 52
+  "- ? &a |-\n    uses\n  : https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: |-
+        &a |-
+            uses
+      style: primary
+      start: 4
+      end: 18
+    - source: |-
+        ? &a |-
+            uses
+          : https://github.com/taiki-e/install-action@v2
+      style: secondary
+      start: 2
+      end: 67
+    - source: |-
+        |-
+            uses
+      style: secondary
+      start: 7
+      end: 18
+  "- ? >-\n    uses\n  : https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: |-
+        >-
+            uses
+      style: primary
+      start: 4
+      end: 15
+    - source: |-
+        ? >-
+            uses
+          : https://github.com/taiki-e/install-action@v2
+      style: secondary
+      start: 2
+      end: 64
+    - source: |-
+        >-
+            uses
+      style: secondary
+      start: 4
+      end: 15
+  "- ? |-\n    name\n  : build":
+    labels:
+    - source: |-
+        |-
+            name
+      style: primary
+      start: 4
+      end: 15
+    - source: |-
+        ? |-
+            name
+          : build
+      style: secondary
+      start: 2
+      end: 25
+    - source: |-
+        |-
+            name
+      style: secondary
+      start: 4
+      end: 15
+  "- ? |-\n    uses\n  : https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b":
+    labels:
+    - source: |-
+        |-
+            uses
+      style: primary
+      start: 4
+      end: 15
+    - source: |-
+        ? |-
+            uses
+          : https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+      style: secondary
+      start: 2
+      end: 102
+    - source: |-
+        |-
+            uses
+      style: secondary
+      start: 4
+      end: 15
+  "- ? |-\n    uses\n  : https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: |-
+        |-
+            uses
+      style: primary
+      start: 4
+      end: 15
+    - source: |-
+        ? |-
+            uses
+          : https://github.com/taiki-e/install-action@v2
+      style: secondary
+      start: 2
+      end: 64
+    - source: |-
+        |-
+            uses
+      style: secondary
+      start: 4
+      end: 15
+  "- {\"na\\u006de\": build}":
+    labels:
+    - source: "\"na\\u006de\""
+      style: primary
+      start: 3
+      end: 14
+    - source: "\"na\\u006de\": build"
+      style: secondary
+      start: 3
+      end: 21
+    - source: "\"na\\u006de\""
+      style: secondary
+      start: 3
+      end: 14
+  "- {uses: https://github.com/taiki-e/install-action@v2}":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 9
+      end: 53
+    - source: uses
+      style: secondary
+      start: 3
+      end: 7
+    - source: "uses: https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 3
+      end: 53
+  "uses: \"https://github.com/taiki-e/install-action@v2\"":
+    labels:
+    - source: "\"https://github.com/taiki-e/install-action@v2\""
+      style: primary
+      start: 6
+      end: 52
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: "uses: \"https://github.com/taiki-e/install-action@v2\""
+      style: secondary
+      start: 0
+      end: 52
+  "uses: 'https://github.com/taiki-e/install-action@v2'":
+    labels:
+    - source: "'https://github.com/taiki-e/install-action@v2'"
+      style: primary
+      start: 6
+      end: 52
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: "uses: 'https://github.com/taiki-e/install-action@v2'"
+      style: secondary
+      start: 0
+      end: 52
+  "uses: >-\n  https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b":
+    labels:
+    - source: |-
+        >-
+          https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+      style: primary
+      start: 6
+      end: 93
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: |-
+        uses: >-
+          https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+      style: secondary
+      start: 0
+      end: 93
+  "uses: >-\n  https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: |-
+        >-
+          https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 6
+      end: 55
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: |-
+        uses: >-
+          https://github.com/taiki-e/install-action@v2
+      style: secondary
+      start: 0
+      end: 55
+  "uses: https://github.com/taiki-e/install-action":
+    labels:
+    - source: https://github.com/taiki-e/install-action
+      style: primary
+      start: 6
+      end: 47
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: "uses: https://github.com/taiki-e/install-action"
+      style: secondary
+      start: 0
+      end: 47
+  "uses: https://github.com/taiki-e/install-action@1919C4A95903D2C33E4A221102EDCA87309FC14B":
+    labels:
+    - source: >-
+        https://github.com/taiki-e/install-action@1919C4A95903D2C33E4A221102EDCA87309FC14B
+      style: primary
+      start: 6
+      end: 88
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: "uses: https://github.com/taiki-e/install-action@1919C4A95903D2C33E4A221102EDCA87309FC14B"
+      style: secondary
+      start: 0
+      end: 88
+  "uses: https://github.com/taiki-e/install-action@1919c4a":
+    labels:
+    - source: https://github.com/taiki-e/install-action@1919c4a
+      style: primary
+      start: 6
+      end: 55
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: "uses: https://github.com/taiki-e/install-action@1919c4a"
+      style: secondary
+      start: 0
+      end: 55
+  "uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14":
+    labels:
+    - source: >-
+        https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14
+      style: primary
+      start: 6
+      end: 87
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: "uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14"
+      style: secondary
+      start: 0
+      end: 87
+  "uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b-x":
+    labels:
+    - source: >-
+        https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b-x
+      style: primary
+      start: 6
+      end: 90
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: "uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b-x"
+      style: secondary
+      start: 0
+      end: 90
+  "uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14ba":
+    labels:
+    - source: >-
+        https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14ba
+      style: primary
+      start: 6
+      end: 89
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: "uses: https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14ba"
+      style: secondary
+      start: 0
+      end: 89
+  "uses: https://github.com/taiki-e/install-action@cargo-nextest":
+    labels:
+    - source: https://github.com/taiki-e/install-action@cargo-nextest
+      style: primary
+      start: 6
+      end: 61
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: "uses: https://github.com/taiki-e/install-action@cargo-nextest"
+      style: secondary
+      start: 0
+      end: 61
+  "uses: https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 6
+      end: 50
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: "uses: https://github.com/taiki-e/install-action@v2"
+      style: secondary
+      start: 0
+      end: 50
+  "uses: |\n  https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b":
+    labels:
+    - source: |-
+        |
+          https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+      style: primary
+      start: 6
+      end: 92
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: |-
+        uses: |
+          https://github.com/taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b
+      style: secondary
+      start: 0
+      end: 92
+  "uses: |\n  https://github.com/taiki-e/install-action@v2":
+    labels:
+    - source: |-
+        |
+          https://github.com/taiki-e/install-action@v2
+      style: primary
+      start: 6
+      end: 54
+    - source: uses
+      style: secondary
+      start: 0
+      end: 4
+    - source: |-
+        uses: |
+          https://github.com/taiki-e/install-action@v2
+      style: secondary
+      start: 0
+      end: 54

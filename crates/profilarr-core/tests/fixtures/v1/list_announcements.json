@@ -1,0 +1,13 @@
+[
+  {
+    "id": "01K8000000000000000000000B",
+    "title": "API migration",
+    "severity": "warning",
+    "publishedAt": "2026-07-21T12:00:00Z",
+    "expiresAt": null,
+    "minVersion": null,
+    "maxVersion": null,
+    "link": null,
+    "readAt": null
+  }
+]

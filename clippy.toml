@@ -1,0 +1,44 @@
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-dbg-in-tests = true
+doc-valid-idents = [
+  "..",
+  "API",
+  "APIs",
+  "CLI",
+  "GiB",
+  "GitHub",
+  "HTTP",
+  "JSON",
+  "LLM",
+  "MCP",
+  "MiB",
+  "OpenAPI",
+  "PowerShell",
+  "PROFILARR",
+  "Profilarr",
+  "Radarr",
+  "Sonarr",
+  "URL",
+  "URLs",
+  "UUID",
+]
+too-many-lines-threshold = 80
+cognitive-complexity-threshold = 15
+too-many-arguments-threshold = 5
+excessive-nesting-threshold = 5
+max-fn-params-bools = 2
+max-struct-bools = 3
+
+# Every successful tool result is built by the crate's own `Json`
+# (crates/profilarr-mcp/src/tools/json.rs), which takes a redacted value and
+# mirrors it as text once.
+disallowed-types = [
+  { path = "rmcp::handler::server::wrapper::Json", reason = "return `crate::tools::json::Json`, which only takes a redacted value" },
+]
+disallowed-methods = [
+  { path = "rmcp::model::CallToolResult::structured", reason = "use `crate::tools::json::Json`; it is the only place a structured result is built" },
+  { path = "rmcp::model::CallToolResult::structured_error", reason = "use `crate::tools::json::Json` or a tool error; a structured result is only built by the crate's `Json`" },
+]

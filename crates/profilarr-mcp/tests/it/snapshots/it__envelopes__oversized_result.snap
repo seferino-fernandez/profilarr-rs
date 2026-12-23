@@ -1,0 +1,17 @@
+---
+source: crates/profilarr-mcp/tests/it/envelopes.rs
+expression: response
+---
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"error\":\"response_too_large\",\"bytes\":308,\"limit\":300,\"hint\":\"narrow the call: use a specific get_* tool for one item instead of a list, or pass verbose: false where the tool takes it\"}"
+      }
+    ],
+    "isError": true
+  }
+}

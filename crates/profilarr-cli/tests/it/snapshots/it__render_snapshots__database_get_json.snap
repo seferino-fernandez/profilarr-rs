@@ -1,0 +1,21 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+{
+  "id": 7,
+  "uuid": "936DA01F-9ABD-4D9D-80C7-02AF85C822A8",
+  "name": "Data, \"quoted\"\nnext",
+  "repository_url": "https://github.com/Dictionarry-Hub/database",
+  "sync_strategy": 60,
+  "auto_pull": true,
+  "enabled": true,
+  "is_private": false,
+  "local_ops_enabled": false,
+  "conflict_strategy": "override",
+  "last_synced_at": "2026-07-21T11:00:00Z",
+  "created_at": "2026-07-21T12:00:00Z",
+  "updated_at": "2026-07-21T12:00:00Z",
+  "hasPat": false
+}
+␄

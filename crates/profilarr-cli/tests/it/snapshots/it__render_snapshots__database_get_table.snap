@@ -1,0 +1,20 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+ID                 7
+Name               Data, "quoted"
+                   next
+Repository         https://github.com/Dictionarry-Hub/database
+Enabled            Yes
+Sync Minutes       60
+Auto Pull          Yes
+Private            No
+Has PAT            No
+Uuid               936DA01F-9ABD-4D9D-80C7-02AF85C822A8
+Local Ops Enabled  No
+Conflict Strategy  override
+Last Synced At     2026-07-21T11:00:00Z
+Created At         2026-07-21T12:00:00Z
+Updated At         2026-07-21T12:00:00Z
+␄

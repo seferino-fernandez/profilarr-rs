@@ -1,0 +1,47 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(&leaf, &ran.out)"
+---
+Show one linked configuration database
+
+Usage: profilarr databases get [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+          Positive database identifier returned by the database list
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+Global options:
+  -o, --output <OUTPUT>
+          Output format
+
+          Possible values:
+          - table: Human-readable table (default)
+          - json:  JSON (pretty-printed)
+          - csv:   CSV with a header row
+          
+          [default: table]
+
+      --config <CONFIG>
+          Path to config.toml [env: PROFILARR_CONFIG]
+
+      --base-url <BASE_URL>
+          Override the upstream base URL [env: PROFILARR_BASE_URL]
+
+      --api-key <API_KEY>
+          Override the API key [env: PROFILARR_API_KEY]
+          
+          Prefer the variable or config: a key on the command line shows in process listings such as `ps`.
+
+  -v, --verbose...
+          Increase logging verbosity
+
+  -q, --quiet...
+          Decrease logging verbosity
+
+  -y, --yes
+          Run a destructive command without asking for confirmation
+␄

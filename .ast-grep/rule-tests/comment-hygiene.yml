@@ -1,0 +1,22 @@
+id: comment-hygiene
+valid:
+  - "#[derive(Debug)]\nstruct Item;"
+  - "/// Loads the item.\n///\n/// # Errors\n///\n/// Fails when the file is missing.\nfn load() {}"
+  - "fn label() -> &'static str { \"#1\" }"
+  - "// Retries once because the server drops the first connection after idle.\nfn connect() {}"
+  - "/* Sorted so the output is stable across runs. */\nfn sort() {}"
+invalid:
+  - "// see #12\nfn issue() {}"
+  - "/// Tracked in #63.\nfn doc_issue() {}"
+  - "/* fixed by #7 */\nfn block_issue() {}"
+  - "// Stage one only covers reads.\nfn stage() {}"
+  - "/// Later stages add writes.\nfn later_stage() {}"
+  - "// Follow-up: split this.\nfn follow_up() {}"
+  - "/* Phase 2 handles uploads. */\nfn phase() {}"
+  - "// This previously returned a list.\nfn previously() {}"
+  - "/// The default was changed to JSON.\nfn was_changed() {}"
+  - "// The cache is no longer needed.\nfn no_longer() {}"
+  - "/* This used to panic. */\nfn used_to() {}"
+  - "// TODO: handle paging.\nfn todo_line() {}"
+  - "/// fixme: wrong order.\nfn fixme_doc() {}"
+  - "/* XXX hack */\nfn xxx_block() {}"

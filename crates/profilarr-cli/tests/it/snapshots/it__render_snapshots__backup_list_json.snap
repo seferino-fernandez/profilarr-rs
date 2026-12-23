@@ -1,0 +1,13 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+[
+  {
+    "filename": "backup-test.tar.gz",
+    "created": "2026-07-21T12:00:00Z",
+    "size": 7,
+    "sizeFormatted": "7 B"
+  }
+]
+␄

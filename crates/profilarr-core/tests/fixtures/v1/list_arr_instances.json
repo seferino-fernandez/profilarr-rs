@@ -1,0 +1,47 @@
+[
+  {
+    "id": 4,
+    "name": "Series",
+    "type": "sonarr",
+    "url": "http://sonarr:8989",
+    "external_url": null,
+    "tags": null,
+    "enabled": 1,
+    "library_refresh_interval": 60,
+    "library_last_refreshed_at": null,
+    "detected_version": "5.0.0.2569",
+    "detected_api": "v5",
+    "detected_at": "2026-10-01T12:00:00Z",
+    "created_at": "2026-07-21T12:00:00Z",
+    "updated_at": "2026-07-21T12:00:00Z"
+  },
+  {
+    "id": 5,
+    "name": "Anime",
+    "type": "sonarr",
+    "url": "http://sonarr-anime:8989",
+    "external_url": null,
+    "tags": null,
+    "enabled": 1,
+    "library_refresh_interval": 60,
+    "library_last_refreshed_at": null,
+    "detected_version": null,
+    "detected_api": null,
+    "detected_at": null,
+    "created_at": "2026-07-21T12:00:00Z",
+    "updated_at": "2026-07-21T12:00:00Z"
+  },
+  {
+    "id": 6,
+    "name": "Movies",
+    "type": "radarr",
+    "url": "http://radarr:7878",
+    "external_url": null,
+    "tags": null,
+    "enabled": 1,
+    "library_refresh_interval": 60,
+    "library_last_refreshed_at": null,
+    "created_at": "2026-07-21T12:00:00Z",
+    "updated_at": "2026-07-21T12:00:00Z"
+  }
+]

@@ -1,0 +1,400 @@
+//! Confirmation of destructive tools: when it is asked for, and that an
+//! accepted confirmation runs the call exactly once.
+
+use std::collections::BTreeMap;
+
+use profilarr_core::Method;
+use profilarr_core::testing::{Canned, InMemory, StatusCode};
+use rmcp::model::{CallToolRequestParams, CallToolResponse, InputRequiredResult};
+use serde_json::{Value, json};
+
+use crate::common::{
+    Client, HANDSHAKE, HANDSHAKE_2025_03_26, HANDSHAKE_2025_06_18, McpConnection, STATELESS,
+    call_as, complete, error_text, fixture, request, response_of, sent, structured, tools_for,
+    tools_with,
+};
+use profilarr_mcp::AppTools;
+use profilarr_mcp::{ConfirmDestructive, McpConfig};
+
+const DELETE: &str = "profilarr_delete_database";
+
+fn upstream() -> InMemory {
+    let upstream = InMemory::new();
+    upstream.respond(
+        Method::DELETE,
+        "/api/v1/databases/{id}",
+        Canned::status(StatusCode::NO_CONTENT),
+    );
+    upstream
+}
+
+fn tools_in(upstream: &InMemory, mode: ConfirmDestructive) -> AppTools {
+    tools_with(
+        upstream,
+        &McpConfig {
+            confirm_destructive: mode,
+            ..McpConfig::default()
+        },
+    )
+}
+
+fn delete() -> CallToolRequestParams {
+    request(DELETE, json!({"id": 7}))
+}
+
+/// Asks `tools` to delete as an eliciting client and returns the
+/// confirmation request.
+async fn ask(tools: &AppTools) -> InputRequiredResult {
+    let response = call_as(tools, Client::Eliciting, delete()).await.unwrap();
+    let CallToolResponse::InputRequired(input_required) = response else {
+        panic!("expected a confirmation request, got {response:?}");
+    };
+    input_required
+}
+
+/// The delete request answering the confirmation sealed in `asked` with
+/// `answer`.
+fn answer(asked: &InputRequiredResult, answer: Value) -> CallToolRequestParams {
+    delete()
+        .with_request_state(asked.request_state.clone().unwrap())
+        .with_input_responses(BTreeMap::from([("confirm".to_string(), answer)]))
+}
+
+fn accept() -> Value {
+    json!({"action": "accept", "content": {"confirm": true}})
+}
+
+const DELETED: &str = "DELETE /api/v1/databases/{id}";
+
+#[tokio::test]
+async fn an_eliciting_client_is_asked_and_an_accepted_answer_runs_once() {
+    let upstream = upstream();
+    let tools = tools_for(&upstream);
+
+    let asked = ask(&tools).await;
+    assert_eq!(sent(&upstream), Vec::<String>::new());
+    let confirm = asked
+        .input_requests
+        .as_ref()
+        .unwrap()
+        .get("confirm")
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(confirm).unwrap()["method"],
+        "elicitation/create"
+    );
+
+    let result = complete(call_as(&tools, Client::Eliciting, answer(&asked, accept())).await);
+
+    assert_eq!(structured(result), json!({"id": 7, "deleted": true}));
+    assert_eq!(sent(&upstream), [DELETED]);
+}
+
+#[tokio::test]
+async fn a_replayed_confirmation_is_refused_even_by_another_handle() {
+    let upstream = upstream();
+    let tools = tools_for(&upstream);
+    let asked = ask(&tools).await;
+    complete(call_as(&tools, Client::Eliciting, answer(&asked, accept())).await);
+
+    let replayed =
+        complete(call_as(&tools.clone(), Client::Eliciting, answer(&asked, accept())).await);
+
+    assert_eq!(
+        error_text(&replayed),
+        "confirmation_replayed: request a new confirmation"
+    );
+    assert_eq!(sent(&upstream), [DELETED]);
+}
+
+#[tokio::test]
+async fn a_declined_confirmation_runs_nothing_and_can_be_answered_again() {
+    let upstream = upstream();
+    let tools = tools_for(&upstream);
+    let asked = ask(&tools).await;
+
+    let declined = complete(
+        call_as(
+            &tools,
+            Client::Eliciting,
+            answer(&asked, json!({"action": "cancel"})),
+        )
+        .await,
+    );
+    assert_eq!(
+        error_text(&declined),
+        "confirmation_declined: client returned the cancel action"
+    );
+    assert_eq!(sent(&upstream), Vec::<String>::new());
+
+    let retried = complete(call_as(&tools, Client::Eliciting, answer(&asked, accept())).await);
+    assert_eq!(structured(retried), json!({"id": 7, "deleted": true}));
+    assert_eq!(sent(&upstream), [DELETED]);
+}
+
+#[tokio::test]
+async fn a_malformed_confirmation_answer_is_a_tool_error() {
+    let upstream = upstream();
+    let tools = tools_for(&upstream);
+    let asked = ask(&tools).await;
+
+    let tampered =
+        delete().with_request_state(format!("{}x", asked.request_state.clone().unwrap()));
+    let invalid = complete(call_as(&tools, Client::Eliciting, tampered).await);
+    let garbled = complete(call_as(&tools, Client::Eliciting, answer(&asked, json!("yes"))).await);
+
+    assert!(error_text(&invalid).starts_with("confirmation_invalid:"));
+    assert!(error_text(&garbled).starts_with("confirmation_declined:"));
+    assert_eq!(sent(&upstream), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn auto_runs_directly_for_a_client_that_cannot_elicit() {
+    let upstream = upstream();
+    let tools = tools_in(&upstream, ConfirmDestructive::Auto);
+
+    let result = complete(call_as(&tools, Client::Legacy, delete()).await);
+
+    assert_eq!(structured(result), json!({"id": 7, "deleted": true}));
+    assert_eq!(sent(&upstream), [DELETED]);
+}
+
+#[tokio::test]
+async fn require_refuses_a_client_that_cannot_elicit() {
+    let upstream = upstream();
+    let tools = tools_in(&upstream, ConfirmDestructive::Require);
+
+    let result = complete(call_as(&tools, Client::Legacy, delete()).await);
+
+    assert_eq!(
+        error_text(&result),
+        "confirmation_required: profilarr_delete_database is destructive and this client \
+         cannot confirm it"
+    );
+    assert_eq!(sent(&upstream), Vec::<String>::new());
+    ask(&tools).await;
+}
+
+#[tokio::test]
+async fn off_never_prompts_even_a_client_that_can_elicit() {
+    let upstream = upstream();
+    let tools = tools_in(&upstream, ConfirmDestructive::Off);
+
+    let result = complete(call_as(&tools, Client::Eliciting, delete()).await);
+
+    assert_eq!(structured(result), json!({"id": 7, "deleted": true}));
+    assert_eq!(sent(&upstream), [DELETED]);
+}
+
+#[tokio::test]
+async fn a_non_destructive_write_is_never_confirmed() {
+    let upstream = InMemory::new();
+    upstream.respond(
+        Method::POST,
+        "/api/v1/databases/{id}/sync",
+        Canned::json(&fixture("sync_database")),
+    );
+    let tools = tools_in(&upstream, ConfirmDestructive::Require);
+
+    let result = complete(
+        call_as(
+            &tools,
+            Client::Legacy,
+            request("profilarr_sync_database", json!({"id": 7})),
+        )
+        .await,
+    );
+
+    assert_ne!(result.is_error, Some(true), "{result:?}");
+}
+
+#[tokio::test]
+async fn clients_without_supported_form_elicitation_run_directly_in_auto_mode() {
+    let cases = [
+        (HANDSHAKE_2025_03_26, json!({"elicitation": {"form": {}}})),
+        (HANDSHAKE_2025_06_18, json!({})),
+        (HANDSHAKE_2025_06_18, json!({"elicitation": {"url": {}}})),
+        (HANDSHAKE, json!({})),
+        (HANDSHAKE, json!({"elicitation": {"url": {}}})),
+        (STATELESS, json!({})),
+        (STATELESS, json!({"elicitation": {"url": {}}})),
+    ];
+    for (version, capabilities) in cases {
+        let upstream = upstream();
+        let tools = tools_for(&upstream);
+        let mut connection = McpConnection::open(tools.clone());
+        let params = serde_json::to_value(delete()).unwrap();
+        let response = if version == STATELESS {
+            connection
+                .stateless("tools/call", params, capabilities)
+                .await
+        } else {
+            connection.initialize(version, capabilities).await;
+            connection.request("tools/call", params).await
+        };
+
+        let result = complete(response_of(&response));
+
+        assert_eq!(
+            structured(result),
+            json!({"id": 7, "deleted": true}),
+            "{version}"
+        );
+        assert_eq!(sent(&upstream), [DELETED]);
+    }
+}
+
+/// Runs `delete()` over a legacy handshake connection with `capabilities` and
+/// replies to any `elicitation/create` request with `reply`.
+async fn run_legacy_elicitation(
+    tools: &AppTools,
+    version: &str,
+    capabilities: Value,
+    reply: Value,
+) -> (rmcp::model::CallToolResult, Vec<Value>) {
+    let mut connection = McpConnection::open(tools.clone());
+    let init = connection.initialize(version, capabilities).await;
+    assert_eq!(init["result"]["protocolVersion"], version, "{init}");
+    let params = serde_json::to_value(delete()).unwrap();
+    let (response, elicitations) = connection
+        .request_with_elicitation("tools/call", params, move |_| reply.clone())
+        .await;
+    (complete(response_of(&response)), elicitations)
+}
+
+#[tokio::test]
+async fn legacy_eliciting_client_accepts_and_runs_destructive_tool() {
+    let cases = [
+        (HANDSHAKE_2025_06_18, json!({"elicitation": {}})),
+        (HANDSHAKE_2025_06_18, json!({"elicitation": {"form": {}}})),
+        (HANDSHAKE, json!({"elicitation": {"form": {}}})),
+    ];
+    for (version, capabilities) in cases {
+        let upstream = upstream();
+        let tools = tools_in(&upstream, ConfirmDestructive::Auto);
+        let (result, elicitations) =
+            run_legacy_elicitation(&tools, version, capabilities, json!({"result": accept()}))
+                .await;
+
+        assert_eq!(elicitations.len(), 1, "{version}");
+        assert!(
+            elicitations[0]["message"]
+                .as_str()
+                .unwrap()
+                .contains(DELETE),
+            "{elicitations:?}"
+        );
+        assert_eq!(
+            elicitations[0]["requestedSchema"]["properties"]["confirm"]["type"],
+            "boolean"
+        );
+        assert_eq!(structured(result), json!({"id": 7, "deleted": true}));
+        assert_eq!(sent(&upstream), [DELETED]);
+    }
+}
+
+#[tokio::test]
+async fn legacy_elicitation_decline_cancel_unconfirmed_and_error_block_execution() {
+    let cases = [
+        (
+            json!({"result": {"action": "decline"}}),
+            "confirmation_declined: client returned the decline action",
+        ),
+        (
+            json!({"result": {"action": "cancel"}}),
+            "confirmation_declined: client returned the cancel action",
+        ),
+        (
+            json!({"result": {"action": "accept", "content": {"confirm": false}}}),
+            "confirmation_declined: accept response did not confirm the operation",
+        ),
+        (
+            json!({"result": {"action": "accept"}}),
+            "confirmation_declined: accept response did not confirm the operation",
+        ),
+        (
+            json!({"error": {"code": -32000, "message": "user unavailable"}}),
+            "confirmation_declined: client failed to answer confirmation request",
+        ),
+    ];
+    for (reply, expected) in cases {
+        let upstream = upstream();
+        let tools = tools_in(&upstream, ConfirmDestructive::Auto);
+        let (result, elicitations) = run_legacy_elicitation(
+            &tools,
+            HANDSHAKE_2025_06_18,
+            json!({"elicitation": {"form": {}}}),
+            reply.clone(),
+        )
+        .await;
+
+        assert_eq!(elicitations.len(), 1, "{reply}");
+        assert_eq!(error_text(&result), expected, "{reply}");
+        assert_eq!(sent(&upstream), Vec::<String>::new(), "{reply}");
+    }
+}
+
+#[tokio::test]
+async fn require_accepts_legacy_eliciting_client_and_refuses_pre_elicitation_client() {
+    let upstream_ok = upstream();
+    let tools_ok = tools_in(&upstream_ok, ConfirmDestructive::Require);
+    let (result, elicitations) = run_legacy_elicitation(
+        &tools_ok,
+        HANDSHAKE_2025_06_18,
+        json!({"elicitation": {"form": {}}}),
+        json!({"result": accept()}),
+    )
+    .await;
+    assert_eq!(elicitations.len(), 1);
+    assert_eq!(structured(result), json!({"id": 7, "deleted": true}));
+    assert_eq!(sent(&upstream_ok), [DELETED]);
+
+    let upstream_refused = upstream();
+    let tools_refused = tools_in(&upstream_refused, ConfirmDestructive::Require);
+    let (refused, refused_elicitations) = run_legacy_elicitation(
+        &tools_refused,
+        HANDSHAKE_2025_03_26,
+        json!({"elicitation": {"form": {}}}),
+        json!({"result": accept()}),
+    )
+    .await;
+    assert_eq!(refused_elicitations, Vec::<Value>::new());
+    assert!(error_text(&refused).starts_with("confirmation_required:"));
+    assert_eq!(sent(&upstream_refused), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn off_skips_legacy_elicitation() {
+    let upstream = upstream();
+    let tools = tools_in(&upstream, ConfirmDestructive::Off);
+    let (result, elicitations) = run_legacy_elicitation(
+        &tools,
+        HANDSHAKE_2025_06_18,
+        json!({"elicitation": {"form": {}}}),
+        json!({"result": {"action": "decline"}}),
+    )
+    .await;
+
+    assert_eq!(elicitations, Vec::<Value>::new());
+    assert_eq!(structured(result), json!({"id": 7, "deleted": true}));
+    assert_eq!(sent(&upstream), [DELETED]);
+}
+
+#[tokio::test]
+async fn malformed_arguments_are_rejected_before_legacy_elicitation() {
+    let upstream = upstream();
+    let tools = tools_in(&upstream, ConfirmDestructive::Require);
+    let mut connection = McpConnection::open(tools.clone());
+    connection
+        .initialize(HANDSHAKE_2025_06_18, json!({"elicitation": {"form": {}}}))
+        .await;
+    let params = serde_json::to_value(request(DELETE, json!({"id": 0}))).unwrap();
+    let (response, elicitations) = connection
+        .request_with_elicitation("tools/call", params, |_| json!({"result": accept()}))
+        .await;
+
+    let result = complete(response_of(&response));
+    assert_eq!(elicitations, Vec::<Value>::new());
+    assert!(error_text(&result).starts_with("invalid_arguments:"));
+    assert_eq!(sent(&upstream), Vec::<String>::new());
+}

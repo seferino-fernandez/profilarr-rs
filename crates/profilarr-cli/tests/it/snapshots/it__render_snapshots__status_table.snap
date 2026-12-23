@@ -1,0 +1,51 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+Version         2.0.9
+Uptime Seconds  42
+Timezone        America/Phoenix
+Databases 1
+  Id              7
+  Name            Dictionarry
+  Enabled         Yes
+  Last Synced At  2026-07-21T11:00:00Z
+  Sync Strategy   auto
+  Counts
+    Custom Formats       120
+    Quality Profiles     14
+    Regular Expressions  260
+    Delay Profiles       3
+Arrs 1
+  Id       3
+  Name     Series
+  Type     sonarr
+  Enabled  No
+  Sync
+    Quality Profiles
+      Count           5
+      Status          failed
+      Last Synced At  2026-07-21T10:00:00Z
+    Delay Profiles
+      Configured      Yes
+      Status          idle
+      Last Synced At  2026-07-21T09:00:00Z
+    Media Management
+      Configured  No
+      Status      pending
+  Drift
+    Last Checked At  2026-07-21T11:30:00Z
+    Drifted          Yes
+    Details
+      Quality Profiles  2
+      Delay Profiles    1
+      Media Management  4
+Jobs
+  Active       1
+  Scheduled    15
+  Next Run At  2026-07-21T13:00:00Z
+Backups
+  Enabled  Yes
+Announcements
+  Unread  3
+␄

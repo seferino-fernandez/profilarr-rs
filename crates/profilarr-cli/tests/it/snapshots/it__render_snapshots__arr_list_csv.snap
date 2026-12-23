@@ -1,0 +1,9 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+ID,Name,Type,Detected API,URL,Enabled,Refresh Minutes
+4,Series,sonarr,v5,http://sonarr:8989,true,60
+5,Anime,sonarr,,http://sonarr-anime:8989,true,60
+6,Movies,radarr,,http://radarr:7878,true,60
+␄

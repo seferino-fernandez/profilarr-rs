@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in profilarr-core, the profilarr CLI or profilarr-mcp does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report security problems privately instead: see SECURITY.md.
+        Remove API keys, access tokens, hostnames and other private details from anything you paste.
+  - type: dropdown
+    id: crate
+    attributes:
+      label: Which part?
+      options:
+        - profilarr (CLI)
+        - profilarr-mcp (MCP server)
+        - profilarr-core (library)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: profilarr-rs version
+      description: Output of `profilarr --version` or `profilarr-mcp --version`, or the crate version
+    validations:
+      required: true
+  - type: input
+    id: profilarr-version
+    attributes:
+      label: Profilarr version
+      description: The `Version` line of `profilarr status`
+  - type: input
+    id: install
+    attributes:
+      label: How you installed it and on what OS
+      placeholder: Homebrew on macOS 15, cargo binstall on Debian 13, ...
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The command or tool call, what you expected, and what you got. Run with `-vvv` for debug logs.
+      render: shell
+    validations:
+      required: true

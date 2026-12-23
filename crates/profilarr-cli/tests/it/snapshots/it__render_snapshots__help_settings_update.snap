@@ -1,0 +1,60 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(&leaf, &ran.out)"
+---
+Partially update automatic-backup settings. Lowering retention deletes older backup archives, including manual and uploaded ones, at the next daily cleanup.
+
+Usage: profilarr settings update [OPTIONS]
+
+Options:
+      --schedule <SCHEDULE>
+          Replacement automatic-backup cadence
+          
+          [possible values: hourly, daily, weekly, monthly]
+
+      --retention-days <RETENTION_DAYS>
+          Replacement retention in days, 1 to 365
+
+      --enabled <ENABLED>
+          Enable or disable automatic backups
+          
+          [possible values: true, false]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Global options:
+  -o, --output <OUTPUT>
+          Output format
+
+          Possible values:
+          - table: Human-readable table (default)
+          - json:  JSON (pretty-printed)
+          - csv:   CSV with a header row
+          
+          [default: table]
+
+      --config <CONFIG>
+          Path to config.toml [env: PROFILARR_CONFIG]
+
+      --base-url <BASE_URL>
+          Override the upstream base URL [env: PROFILARR_BASE_URL]
+
+      --api-key <API_KEY>
+          Override the API key [env: PROFILARR_API_KEY]
+          
+          Prefer the variable or config: a key on the command line shows in process listings such as `ps`.
+
+  -v, --verbose...
+          Increase logging verbosity
+
+  -q, --quiet...
+          Decrease logging verbosity
+
+  -y, --yes
+          Run a destructive command without asking for confirmation
+
+Examples:
+  profilarr settings update --schedule weekly --retention-days 30
+  profilarr settings update --enabled false --yes
+␄

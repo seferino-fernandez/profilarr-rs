@@ -1,0 +1,57 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(&leaf, &ran.out)"
+---
+Wait until one job succeeds or reaches a terminal failure
+
+Usage: profilarr jobs wait [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+          Positive job identifier returned by a queued operation
+
+Options:
+      --poll-interval <POLL_INTERVAL>
+          Seconds between job-status requests (default: 2)
+
+      --timeout <TIMEOUT>
+          Maximum seconds to wait for the job (default: 300)
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Global options:
+  -o, --output <OUTPUT>
+          Output format
+
+          Possible values:
+          - table: Human-readable table (default)
+          - json:  JSON (pretty-printed)
+          - csv:   CSV with a header row
+          
+          [default: table]
+
+      --config <CONFIG>
+          Path to config.toml [env: PROFILARR_CONFIG]
+
+      --base-url <BASE_URL>
+          Override the upstream base URL [env: PROFILARR_BASE_URL]
+
+      --api-key <API_KEY>
+          Override the API key [env: PROFILARR_API_KEY]
+          
+          Prefer the variable or config: a key on the command line shows in process listings such as `ps`.
+
+  -v, --verbose...
+          Increase logging verbosity
+
+  -q, --quiet...
+          Decrease logging verbosity
+
+  -y, --yes
+          Run a destructive command without asking for confirmation
+
+Examples:
+  profilarr jobs wait 44
+  profilarr jobs wait 44 --poll-interval 5 --timeout 600
+␄

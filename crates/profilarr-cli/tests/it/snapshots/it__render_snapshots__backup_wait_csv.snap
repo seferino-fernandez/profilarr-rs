@@ -1,0 +1,7 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+Operation,Job IDs,Count,Queued
+create,44,1,false
+␄

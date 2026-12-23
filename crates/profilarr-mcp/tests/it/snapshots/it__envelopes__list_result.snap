@@ -1,0 +1,27 @@
+---
+source: crates/profilarr-mcp/tests/it/envelopes.rs
+expression: response
+---
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"items\":[{\"filename\":\"backup-test.tar.gz\",\"created\":\"2026-07-21T12:00:00Z\",\"size\":7}],\"count\":1}"
+      }
+    ],
+    "structuredContent": {
+      "items": [
+        {
+          "filename": "backup-test.tar.gz",
+          "created": "2026-07-21T12:00:00Z",
+          "size": 7
+        }
+      ],
+      "count": 1
+    },
+    "isError": false
+  }
+}

@@ -1,0 +1,47 @@
+[package]
+name = "profilarr-catalog"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Internal operation catalog crate shared by profilarr-cli and profilarr-mcp"
+readme = "README.md"
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+keywords = ["cli", "mcp", "profilarr", "radarr", "sonarr"]
+categories = ["command-line-utilities"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+# Each operation's CLI face: its command group, leaf name, shortcut and the
+# clap arguments of its parameters.
+cli = ["dep:clap", "dep:tempfile", "profilarr-core/clap"]
+# Each operation's MCP face: its tool name, title, description, the JSON
+# schema of its parameters and the compact views of its results.
+mcp = ["dep:jiff", "dep:schemars", "profilarr-core/schema"]
+
+[dependencies]
+clap = { workspace = true, optional = true }
+jiff = { workspace = true, optional = true }
+profilarr-core.workspace = true
+schemars = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+tempfile = { workspace = true, optional = true }
+tokio.workspace = true
+
+[dev-dependencies]
+profilarr-core = { workspace = true, features = ["test-util"] }
+tempfile.workspace = true
+tokio = {
+  workspace = true,
+  features = [
+    "macros",
+    "rt-multi-thread",
+  ]
+}
+
+[lints]
+workspace = true

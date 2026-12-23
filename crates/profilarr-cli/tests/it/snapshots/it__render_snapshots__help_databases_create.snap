@@ -1,0 +1,79 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(&leaf, &ran.out)"
+---
+Link and synchronously clone a configuration database. Profilarr clones the remote repository before answering, under the transfer timeout; if the answer is lost, list databases before retrying.
+
+Usage: profilarr databases create [OPTIONS] --name <NAME> --repository-url <REPOSITORY_URL>
+
+Options:
+      --name <NAME>
+          Unique display name
+
+      --repository-url <REPOSITORY_URL>
+          Git repository URL
+
+      --branch <BRANCH>
+          Branch to clone; omit to use the remote default
+
+      --pat <PERSONAL_ACCESS_TOKEN>
+          GitHub personal access token
+
+      --git-user-name <GIT_USER_NAME>
+          Git author name, required by some token-authenticated repositories
+
+      --git-user-email <GIT_USER_EMAIL>
+          Git author email, required by some token-authenticated repositories
+
+      --sync-strategy <SYNC_STRATEGY>
+          Auto-sync interval in minutes; defaults to zero, manual only
+
+      --auto-pull
+          Pull repository updates automatically
+
+      --local-ops-enabled
+          Force writes into local user operations
+
+      --conflict-strategy <CONFLICT_STRATEGY>
+          Conflict policy; omit for the server default. With a personal access token, an explicit policy requires local operations to be enabled
+          
+          [possible values: override, align, ask]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Global options:
+  -o, --output <OUTPUT>
+          Output format
+
+          Possible values:
+          - table: Human-readable table (default)
+          - json:  JSON (pretty-printed)
+          - csv:   CSV with a header row
+          
+          [default: table]
+
+      --config <CONFIG>
+          Path to config.toml [env: PROFILARR_CONFIG]
+
+      --base-url <BASE_URL>
+          Override the upstream base URL [env: PROFILARR_BASE_URL]
+
+      --api-key <API_KEY>
+          Override the API key [env: PROFILARR_API_KEY]
+          
+          Prefer the variable or config: a key on the command line shows in process listings such as `ps`.
+
+  -v, --verbose...
+          Increase logging verbosity
+
+  -q, --quiet...
+          Decrease logging verbosity
+
+  -y, --yes
+          Run a destructive command without asking for confirmation
+
+Examples:
+  profilarr databases create --name Community --repository-url https://github.com/example/database
+  profilarr databases create --name Mine --repository-url https://github.com/example/private --pat "$TOKEN" --auto-pull
+␄

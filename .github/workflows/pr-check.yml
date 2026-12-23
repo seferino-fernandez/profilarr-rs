@@ -1,0 +1,199 @@
+name: Pull Request Validation
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "clippy.toml"
+      - "deny.toml"
+      - "sgconfig.yml"
+      - ".ast-grep/**"
+      - ".cargo/**"
+      - ".config/**"
+      - ".github/**"
+      - "justfile"
+      - "*.md"
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "clippy.toml"
+      - "deny.toml"
+      - "sgconfig.yml"
+      - ".ast-grep/**"
+      - ".cargo/**"
+      - ".config/**"
+      - ".github/**"
+      - "justfile"
+      - "*.md"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUSTFLAGS: -D warnings
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install
+          rustc --version
+      - name: Install cargo nextest
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-nextest@0.9.150
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Run tests with default features
+        run: cargo nextest run --locked --profile ci --workspace --all-targets
+      - name: Run tests with all features
+        run: cargo nextest run --locked --profile ci --workspace --all-targets --all-features
+      - name: Run documentation tests with default features
+        run: cargo test --locked --workspace --doc
+      - name: Run documentation tests with all features
+        run: cargo test --locked --workspace --doc --all-features
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install
+          rustc --version
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-deny@0.20.2,typos@1.51.1,ast-grep@0.51.0,cargo-shear@1.14.0
+      - uses: tombi-toml/setup-tombi@8b065414db3c89093b6300c6910167ffe30cd621 # v1.12.0
+        with:
+          version: '1.12.0'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Run cargo deny
+        run: cargo deny check
+      - name: Check unused dependencies
+        run: cargo shear
+      - name: Run cargo fmt
+        run: cargo fmt --all --check
+      - name: Run typos
+        run: typos
+      - name: Check TOML formatting
+        run: tombi format --check
+      - name: Lint TOML
+        run: tombi lint --error-on-warnings
+      - name: Check structural rules
+        run: ast-grep scan . .github
+      - name: Test structural rules
+        run: ast-grep test
+      - name: Run cargo clippy with all features
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Run cargo clippy with default features
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Run cargo clippy on profilarr-core without default features
+        run: cargo clippy --locked -p profilarr-core --no-default-features -- -D warnings
+
+  doc:
+    runs-on: ubuntu-latest
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build docs with default features
+        run: cargo doc --locked --no-deps --workspace
+      - name: Build docs with all features
+        run: cargo doc --locked --no-deps --workspace --all-features
+      - name: Build profilarr-core docs without default features
+        run: cargo doc --locked --no-deps -p profilarr-core --no-default-features
+
+  # Fail on clones main doesn't have; main is the baseline, so no baseline file is committed.
+  dupes:
+    runs-on: ubuntu-latest
+    env:
+      JSCPD_VERSION: '5.4.2'
+      JSCPD_SHA512: '78098a2f1c7ea483845f8959df8d820828cbe5bbdff9ade076669a5475e2188c7666bdf32a4177d9891fb8ddac0af0ae8b923fc277a5cbcd17b11bd55453b8ed'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install prebuilt jscpd
+        run: |
+          mkdir -p "$RUNNER_TEMP/jscpd-ci"
+          cd "$RUNNER_TEMP/jscpd-ci"
+          curl --proto '=https' --tlsv1.2 -sSfL \
+            "https://registry.npmjs.org/jscpd-linux-x64-gnu/-/jscpd-linux-x64-gnu-${JSCPD_VERSION}.tgz" \
+            -o jscpd.tgz
+          echo "$JSCPD_SHA512  jscpd.tgz" | sha512sum -c
+          tar -xzf jscpd.tgz
+          echo "$RUNNER_TEMP/jscpd-ci/package/bin" >> "$GITHUB_PATH"
+      - name: Check for new clones
+        run: jscpd --baseline-from-ref origin/main --fail-on-new-clones=0 crates
+
+  mutants:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install Rust toolchain
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install
+          rustc --version
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.150
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Test mutants in the PR diff
+        run: |
+          git diff --no-ext-diff --no-color --src-prefix=a/ --dst-prefix=b/ origin/main...HEAD > pr.diff
+          cargo mutants --in-diff pr.diff
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants-out
+          path: mutants.out/

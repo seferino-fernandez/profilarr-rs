@@ -1,0 +1,7 @@
+{
+  "schedule": "daily",
+  "retentionDays": 7,
+  "enabled": true,
+  "includeDatabase": false,
+  "compressionEnabled": true
+}

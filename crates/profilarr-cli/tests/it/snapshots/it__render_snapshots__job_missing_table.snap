@@ -1,0 +1,10 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+ID            45
+Type          pcd.sync
+Queue Status  queued
+Source        schedule
+Created       2026-07-21T12:00:00Z
+␄

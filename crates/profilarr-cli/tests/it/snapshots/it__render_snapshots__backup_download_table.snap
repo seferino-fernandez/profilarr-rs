@@ -1,0 +1,8 @@
+---
+source: crates/profilarr-cli/tests/it/render_snapshots.rs
+expression: "snapshot_text(self.name, &stdout)"
+---
+Filename     backup-test.tar.gz
+Destination  download.tar.gz
+Bytes        7
+␄
