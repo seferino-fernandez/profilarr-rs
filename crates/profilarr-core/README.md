@@ -164,22 +164,22 @@ or letting it time out never cancels the job upstream.
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/seferino-fernandez/profilarr-rs/blob/main/LICENSE)
 
-[`Config::load`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.Config.html#method.load
-[`ConfigOverrides`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.ConfigOverrides.html
+[`Config::load`]: https://docs.rs/profilarr-core/latest/profilarr_core/config/struct.Config.html#method.load
+[`ConfigOverrides`]: https://docs.rs/profilarr-core/latest/profilarr_core/config/struct.ConfigOverrides.html
 [`ExposeSecret`]: https://docs.rs/secrecy/latest/secrecy/trait.ExposeSecret.html
 [`secrecy::SecretString`]: https://docs.rs/secrecy/latest/secrecy/type.SecretString.html
-[`JobWaitOptions`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.JobWaitOptions.html
-[`Jobs::wait`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.Jobs.html#method.wait
-[`ProfilarrClient`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.ProfilarrClient.html
-[`ProfilarrClient::announcements`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.ProfilarrClient.html#method.announcements
-[`ProfilarrClient::arr`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.ProfilarrClient.html#method.arr
-[`ProfilarrClient::backups`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.ProfilarrClient.html#method.backups
-[`ProfilarrClient::databases`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.ProfilarrClient.html#method.databases
-[`ProfilarrClient::jobs`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.ProfilarrClient.html#method.jobs
-[`ProfilarrClient::builder`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.ProfilarrClient.html#method.builder
-[`ProfilarrClient::from_config`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.ProfilarrClient.html#method.from_config
-[`ProfilarrClient::request`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.ProfilarrClient.html#method.request
-[`Error::outcome_unknown`]: https://docs.rs/profilarr-core/latest/profilarr_core/enum.Error.html#method.outcome_unknown
-[`ProfilarrClient::system`]: https://docs.rs/profilarr-core/latest/profilarr_core/struct.ProfilarrClient.html#method.system
+[`JobWaitOptions`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.JobWaitOptions.html
+[`Jobs::wait`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.Jobs.html#method.wait
+[`ProfilarrClient`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.ProfilarrClient.html
+[`ProfilarrClient::announcements`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.ProfilarrClient.html#method.announcements
+[`ProfilarrClient::arr`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.ProfilarrClient.html#method.arr
+[`ProfilarrClient::backups`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.ProfilarrClient.html#method.backups
+[`ProfilarrClient::databases`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.ProfilarrClient.html#method.databases
+[`ProfilarrClient::jobs`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.ProfilarrClient.html#method.jobs
+[`ProfilarrClient::builder`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.ProfilarrClient.html#method.builder
+[`ProfilarrClient::from_config`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.ProfilarrClient.html#method.from_config
+[`ProfilarrClient::request`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.ProfilarrClient.html#method.request
+[`Error::outcome_unknown`]: https://docs.rs/profilarr-core/latest/profilarr_core/error/enum.Error.html#method.outcome_unknown
+[`ProfilarrClient::system`]: https://docs.rs/profilarr-core/latest/profilarr_core/client/struct.ProfilarrClient.html#method.system
