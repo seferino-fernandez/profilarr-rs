@@ -58,7 +58,9 @@ impl ProfilarrClient {
     /// `X-Api-Key` header to the redirect target, even on another origin. When
     /// the base URL names `localhost` or a loopback address, the client it
     /// builds for itself uses no proxy, including one set by `HTTP_PROXY` or
-    /// `HTTPS_PROXY`.
+    /// `HTTPS_PROXY`. It loads the system's root certificates only for an
+    /// `https` base URL, so an `http` base URL cannot be reached through a
+    /// proxy whose own URL is `https`.
     ///
     /// # Examples
     ///

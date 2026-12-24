@@ -247,6 +247,13 @@ fn configure_client(
         .default_headers(headers)
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(timeout);
+    // Loading the system's root certificates takes milliseconds and fails where
+    // there are none, such as a minimal container image.
+    let builder = if needs_root_certificates(base_url) {
+        builder
+    } else {
+        builder.tls_certs_only([])
+    };
     // A proxy cannot reach this machine's loopback address on the caller's
     // behalf, so routing a local Profilarr through one only breaks requests.
     if is_loopback(base_url) {
@@ -254,6 +261,15 @@ fn configure_client(
     } else {
         builder
     }
+}
+
+/// Reports whether requests to `base_url` verify a server certificate.
+///
+/// Redirects are never followed, so an `http` base URL stays on `http`. The
+/// one certificate it could meet is that of an `https` proxy, which is
+/// therefore not trusted.
+fn needs_root_certificates(base_url: &BaseUrl) -> bool {
+    base_url.as_url().scheme() == "https"
 }
 
 /// Reports whether `base_url` names `localhost` or a loopback IP address.
@@ -726,6 +742,23 @@ mod tests {
         assert!(debug.contains("transfer_timeout: 913s"), "{debug}");
         assert!(!debug.contains(key), "{debug}");
         assert!(!debug.contains("api_key"), "{debug}");
+    }
+
+    #[test]
+    fn only_https_base_urls_need_root_certificates() {
+        for (input, expected) in [
+            ("https://example.com", true),
+            ("HTTPS://localhost:6868", true),
+            ("http://example.com", false),
+            ("http://localhost:6868", false),
+        ] {
+            let base_url = BaseUrl::parse(input).unwrap();
+            assert_eq!(
+                super::needs_root_certificates(&base_url),
+                expected,
+                "{input}"
+            );
+        }
     }
 
     #[test]

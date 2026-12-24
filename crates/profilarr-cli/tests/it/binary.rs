@@ -1,8 +1,10 @@
 //! The few behaviours that only the `profilarr` process itself has: how it
 //! ends on a closed pipe, the completion hook that runs before the library,
-//! and the default config file found through the process environment.
+//! and what it finds through the process environment, such as the default
+//! config file and the system's root certificates.
 
 use std::io::Read;
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::common::fixture;
@@ -15,6 +17,18 @@ fn profilarr() -> Command {
     command
         .env_clear()
         .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|value| ("LLVM_PROFILE_FILE", value)));
+    command
+}
+
+/// A server that answers one health check.
+fn healthy_server() -> OneShot {
+    OneShot::answer("200 OK", &[], &fixture("get_health").to_string())
+}
+
+/// The binary with `home` as the home directory, which holds no config file.
+fn profilarr_in(home: &Path) -> Command {
+    let mut command = profilarr();
+    command.env("HOME", home).env("XDG_CONFIG_HOME", home);
     command
 }
 
@@ -50,11 +64,9 @@ fn dynamic_completion_registration() {
 
 #[test]
 fn missing_default_config_file_means_defaults() {
-    let server = OneShot::answer("200 OK", &[], &fixture("get_health").to_string());
+    let server = healthy_server();
     let directory = tempfile::tempdir().unwrap();
-    let output = profilarr()
-        .env("HOME", directory.path())
-        .env("XDG_CONFIG_HOME", directory.path())
+    let output = profilarr_in(directory.path())
         .env("PROFILARR_BASE_URL", server.url())
         .arg("health")
         .output()
@@ -66,4 +78,26 @@ fn missing_default_config_file_means_defaults() {
             .contains("healthy")
     );
     assert!(server.request().starts_with("get /api/v1/health "));
+}
+
+/// A container image without a CA bundle still reaches an `http` server; the
+/// proxy stands in for the host name's address.
+#[test]
+fn an_http_server_needs_no_system_root_certificates() {
+    let server = healthy_server();
+    let directory = tempfile::tempdir().unwrap();
+    let output = profilarr_in(directory.path())
+        .env("SSL_CERT_FILE", directory.path().join("missing.pem"))
+        .env("SSL_CERT_DIR", directory.path().join("missing"))
+        .env("HTTP_PROXY", server.url())
+        .env("PROFILARR_BASE_URL", "http://profilarr:6868")
+        .arg("health")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(
+        server
+            .request()
+            .starts_with("get http://profilarr:6868/api/v1/health ")
+    );
 }

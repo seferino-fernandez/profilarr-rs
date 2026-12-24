@@ -55,9 +55,9 @@ and aarch64, with SHA-256 checksums, are attached to every
 To use the library, add `profilarr-core = "0.1"` to `[dependencies]`. From a
 checkout, `just install` builds and installs both binaries.
 
-In a minimal container without CA certificates, every request fails with
-`the request could not be built`, even to an `http://` server. Install the
-certificates, or set `SSL_CERT_FILE` to the path of a CA bundle.
+In a minimal container without CA certificates, every request to an `https`
+server fails with `the request could not be built`. Install the certificates, or
+set `SSL_CERT_FILE` to the path of a CA bundle. An `http` server needs none.
 
 ## Quick start
 
@@ -380,7 +380,9 @@ it never falls through to a lower layer. Configuration errors name the file,
 line and column or the variable, but never quote a configured value.
 `base_url` must be an `http` or `https` URL without user information; its
 query and fragment are dropped and any path prefix is kept. A `localhost` or
-loopback base URL bypasses `HTTP_PROXY` and `HTTPS_PROXY`. Connecting is
+loopback base URL bypasses `HTTP_PROXY` and `HTTPS_PROXY`. System root
+certificates are loaded only for an `https` base URL, so an `http` one cannot
+be reached through a proxy whose own URL is `https`. Connecting is
 limited to a fixed 10 s. The request timeout bounds each whole request,
 including its body; the
 transfer timeout replaces it for backup download, backup upload and database
