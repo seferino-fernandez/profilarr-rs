@@ -17,7 +17,7 @@ pub enum View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Column {
     /// JSON Pointer to the cell's value within one row, such as `/name` or
-    /// `/latestRun/status`.
+    /// `/result/status`.
     pub pointer: &'static str,
     /// The column header.
     pub label: &'static str,

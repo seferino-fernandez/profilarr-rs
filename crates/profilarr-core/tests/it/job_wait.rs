@@ -18,7 +18,7 @@ async fn wait_for(
     options: JobWaitOptions,
 ) -> (
     InMemory,
-    profilarr_core::Result<profilarr_core::models::JobReport>,
+    profilarr_core::Result<profilarr_core::models::JobResponse>,
     Duration,
 ) {
     let upstream = InMemory::new();

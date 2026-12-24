@@ -6,9 +6,9 @@ use std::borrow::Cow;
 use jiff::Timestamp;
 use profilarr_core::models::{
     AnnouncementDetail, AnnouncementId, AnnouncementSeverity, AnnouncementSummary, ArrInstance,
-    ArrInstanceId, ArrType, BackupFile, BackupName, DatabaseId, DatabaseInstance, JobId, JobReport,
-    JobRunStatus, JobStatus, StatusAnnouncements, StatusArr, StatusBackups, StatusDatabase,
-    StatusJobs, StatusResponse,
+    ArrInstanceId, ArrType, BackupFile, BackupName, DatabaseId, DatabaseInstance, JobId,
+    JobResponse, JobRunStatus, JobStatus, StatusAnnouncements, StatusArr, StatusBackups,
+    StatusDatabase, StatusJobs, StatusResponse,
 };
 use schemars::generate::SchemaGenerator;
 use schemars::{JsonSchema, Schema, json_schema};
@@ -172,10 +172,10 @@ pub struct CompactJob {
     /// Backend operation, such as `backup.create`.
     pub job_type: String,
     /// Current queue state.
-    pub queue_status: JobStatus,
+    pub status: JobStatus,
     /// The latest completed run.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub latest_run: Option<CompactJobRun>,
+    pub result: Option<CompactJobRun>,
     /// When the latest run finished.
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -192,17 +192,15 @@ pub struct CompactJobRun {
     pub status: JobRunStatus,
 }
 
-impl Compact for JobReport {
+impl Compact for JobResponse {
     type View = CompactJob;
 
     fn compact(self) -> CompactJob {
         CompactJob {
             id: self.id,
             job_type: self.job_type,
-            queue_status: self.queue_status,
-            latest_run: self
-                .latest_run
-                .map(|run| CompactJobRun { status: run.status }),
+            status: self.status,
+            result: self.result.map(|run| CompactJobRun { status: run.status }),
             finished_at: self.finished_at,
         }
     }
@@ -447,7 +445,7 @@ impl Compact for StatusResponse {
 
 #[cfg(test)]
 mod tests {
-    use profilarr_core::models::{DatabaseInstance, JobReport};
+    use profilarr_core::models::{DatabaseInstance, JobResponse};
     use schemars::JsonSchema;
     use serde_json::{Value, json};
 
@@ -457,7 +455,7 @@ mod tests {
     /// Two different shaped results side by side.
     #[derive(JsonSchema)]
     struct Both {
-        _jobs: Items<Shaped<CompactJob, JobReport>>,
+        _jobs: Items<Shaped<CompactJob, JobResponse>>,
         _database: Shaped<CompactDatabase, DatabaseInstance>,
     }
 
@@ -474,11 +472,11 @@ mod tests {
         let schema = schema();
         let definitions = &schema["$defs"];
 
-        let view = &definitions["JobReportView"];
+        let view = &definitions["JobResponseView"];
         assert_eq!(view["type"], "object");
         assert_eq!(view["anyOf"][0], json!({"$ref": "#/$defs/CompactJob"}));
         let full = &view["anyOf"][1];
-        assert_eq!(full["title"], "JobReport");
+        assert_eq!(full["title"], "JobResponse");
         assert!(full["properties"]["jobType"].is_object(), "{full}");
         assert!(!full.to_string().contains("\"description\""), "{full}");
         assert!(
@@ -488,8 +486,8 @@ mod tests {
         );
         assert!(definitions["CompactJob"]["description"].is_string());
         assert_eq!(
-            definitions["JobReportViewList"]["properties"]["items"]["items"],
-            json!({"$ref": "#/$defs/JobReportView"})
+            definitions["JobResponseViewList"]["properties"]["items"]["items"],
+            json!({"$ref": "#/$defs/JobResponseView"})
         );
         assert_eq!(
             definitions["DatabaseInstanceView"]["anyOf"][0],

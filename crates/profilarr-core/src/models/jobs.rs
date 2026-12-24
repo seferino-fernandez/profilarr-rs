@@ -1,8 +1,7 @@
-//! Asynchronous queue entries, execution results, and operator-facing reports.
+//! Asynchronous queue entries and their execution results.
 //!
-//! [`JobResponse`] preserves the queue state returned by Profilarr and embeds
-//! its latest [`JobRunResult`]. The job handles return [`JobReport`] to keep a
-//! scheduled queue entry distinct from the result of its previous run.
+//! [`JobResponse`] describes a queue entry and embeds its latest
+//! [`JobRunResult`].
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -78,6 +77,10 @@ pub struct JobRunResult {
 }
 
 /// Describes a reusable Profilarr queue entry and its latest execution.
+///
+/// A scheduled job returns to [`JobStatus::Queued`] after each run, so
+/// [`Self::status`] can describe the next execution while [`Self::result`]
+/// describes the previous one.
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -114,66 +117,6 @@ pub struct JobResponse {
     pub finished_at: Option<Timestamp>,
     /// Holds the latest completed execution, or remains absent before the first run.
     pub result: Option<JobRunResult>,
-}
-
-/// Separates a reusable queue entry's current state from its latest completed run.
-///
-/// Scheduled jobs return to [`JobStatus::Queued`] after each run. Conversion
-/// from [`JobResponse`] preserves [`JobResponse::status`] as
-/// [`Self::queue_status`] and [`JobResponse::result`] as [`Self::latest_run`],
-/// preventing a completed run from being mistaken for the next scheduled
-/// execution.
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, Default, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct JobReport {
-    /// Identifies the queue entry for polling and cancellation.
-    pub id: Option<JobId>,
-    /// Names the backend operation, such as `backup.create` or `arr.sync`.
-    pub job_type: String,
-    /// Records the reusable queue entry's current lifecycle state.
-    pub queue_status: JobStatus,
-    /// Records what caused the job to be enqueued.
-    pub source: JobSource,
-    /// Records when Profilarr created the queue entry.
-    #[serde(serialize_with = "crate::models::timestamp::serialize")]
-    #[cfg_attr(
-        feature = "schema",
-        schemars(with = "String", extend("format" = "date-time"))
-    )]
-    pub created_at: Timestamp,
-    /// Records when the active execution started, or remains absent while queued.
-    #[serde(serialize_with = "crate::models::timestamp::option::serialize")]
-    #[cfg_attr(
-        feature = "schema",
-        schemars(with = "Option<String>", extend("format" = "date-time"))
-    )]
-    pub started_at: Option<Timestamp>,
-    /// Records when the latest execution finished, or remains absent before completion.
-    #[serde(serialize_with = "crate::models::timestamp::option::serialize")]
-    #[cfg_attr(
-        feature = "schema",
-        schemars(with = "Option<String>", extend("format" = "date-time"))
-    )]
-    pub finished_at: Option<Timestamp>,
-    /// Preserves the latest completed run independently of the next queue state.
-    pub latest_run: Option<JobRunResult>,
-}
-
-impl From<JobResponse> for JobReport {
-    fn from(job: JobResponse) -> Self {
-        Self {
-            id: job.id,
-            job_type: job.job_type,
-            queue_status: job.status,
-            source: job.source,
-            created_at: job.created_at,
-            started_at: job.started_at,
-            finished_at: job.finished_at,
-            latest_run: job.result,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -293,11 +236,11 @@ mod tests {
         assert_eq!(schema["minimum"], 1);
         assert_eq!(JobId::schema_name(), "JobId");
         // Inlined into each containing model instead of referenced from `$defs`.
-        let report = serde_json::to_value(schemars::schema_for!(super::JobReport)).unwrap();
+        let job = serde_json::to_value(schemars::schema_for!(JobResponse)).unwrap();
         assert_eq!(
-            report["properties"]["id"]["type"],
+            job["properties"]["id"]["type"],
             serde_json::json!(["integer", "null"])
         );
-        assert_eq!(report["properties"]["id"]["minimum"], 1);
+        assert_eq!(job["properties"]["id"]["minimum"], 1);
     }
 }

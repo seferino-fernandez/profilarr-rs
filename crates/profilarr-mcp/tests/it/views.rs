@@ -94,16 +94,16 @@ fn cases() -> Vec<Case> {
             body: fixture("get_job"),
             arguments: json!({"id": 44}),
             pointer: "",
-            compact: &["finishedAt", "id", "jobType", "latestRun", "queueStatus"],
+            compact: &["finishedAt", "id", "jobType", "result", "status"],
             full: &[
                 "createdAt",
                 "finishedAt",
                 "id",
                 "jobType",
-                "latestRun",
-                "queueStatus",
+                "result",
                 "source",
                 "startedAt",
+                "status",
             ],
         },
     ];
@@ -220,7 +220,7 @@ async fn list_and_get_tools_return_the_compact_view_unless_verbose() {
 }
 
 #[tokio::test]
-async fn a_compact_job_keeps_only_its_latest_run_status() {
+async fn a_compact_job_keeps_only_the_status_of_its_result() {
     let upstream = InMemory::new();
     upstream.respond(
         Method::GET,
@@ -242,8 +242,8 @@ async fn a_compact_job_keeps_only_its_latest_run_status() {
         json!({
             "id": 44,
             "jobType": "pcd.sync",
-            "queueStatus": "success",
-            "latestRun": {"status": "success"},
+            "status": "success",
+            "result": {"status": "success"},
             "finishedAt": "2026-07-21T12:00:02Z"
         })
     );

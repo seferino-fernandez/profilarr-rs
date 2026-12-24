@@ -698,20 +698,18 @@ async fn job_operation_matches_wire_contract() {
 
     let job = client.jobs().get(job_id(44)).await.unwrap();
     assert_eq!(job.id, Some(job_id(44)));
-    assert_eq!(job.queue_status.to_string(), "success");
-    let latest_run = job.latest_run.as_ref().unwrap();
-    assert_eq!(latest_run.status, JobRunStatus::Success);
-    assert_eq!(latest_run.output.as_deref(), Some("done"));
-    assert_eq!(latest_run.error, None);
-    assert_eq!(latest_run.duration_ms, 1000);
+    assert_eq!(job.status.to_string(), "success");
+    let result = job.result.as_ref().unwrap();
+    assert_eq!(result.status, JobRunStatus::Success);
+    assert_eq!(result.output.as_deref(), Some("done"));
+    assert_eq!(result.error, None);
+    assert_eq!(result.duration_ms, 1000);
     let completed = client
         .jobs()
         .wait(job_id(44), JobWaitOptions::default())
         .await
         .unwrap();
-    assert_eq!(completed.id, Some(job_id(44)));
-    assert_eq!(completed.queue_status, job.queue_status);
-    assert_eq!(completed.latest_run, job.latest_run);
+    assert_eq!(completed, job);
     let job_request = sent_empty(
         Method::GET,
         "/api/v1/jobs/{id}",

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use profilarr_core::models::{JobId, JobReport};
+use profilarr_core::models::{JobId, JobResponse};
 use profilarr_core::{JobWaitOptions, ProfilarrClient};
 use serde::Deserialize;
 
@@ -13,8 +13,8 @@ use crate::{Column, Operation, Spec, View};
 const JOB: View = View::Table(&[
     Column::new("/id", "ID"),
     Column::new("/jobType", "Type"),
-    Column::new("/queueStatus", "Queue Status"),
-    Column::new("/latestRun/status", "Latest Run"),
+    Column::new("/status", "Status"),
+    Column::new("/result/status", "Result"),
     Column::new("/source", "Source"),
     Column::new("/createdAt", "Created"),
     Column::new("/finishedAt", "Finished"),
@@ -57,7 +57,7 @@ pub struct Get;
 
 impl Operation for Get {
     type Params = JobParams;
-    type Output = JobReport;
+    type Output = JobResponse;
     const SPEC: Spec = spec! {
         name: "get_job",
         title: "Get Profilarr job",
@@ -67,7 +67,7 @@ impl Operation for Get {
         cli: ("jobs", "get"),
         mcp: (
             "profilarr_get_job",
-            "Get one Profilarr job's queue state and latest completed run. Poll it to follow a job ID that a queued operation returned; it is finished once its queue status is success, failed or cancelled",
+            "Get one Profilarr job's queue state and latest completed run. Poll it to follow a job ID that a queued operation returned; it is finished once its status is success, failed or cancelled",
         ),
     };
 
@@ -112,7 +112,7 @@ pub struct Wait;
 
 impl Operation for Wait {
     type Params = WaitParams;
-    type Output = JobReport;
+    type Output = JobResponse;
     const SPEC: Spec = spec! {
         name: "wait_job",
         title: "Wait for Profilarr job",

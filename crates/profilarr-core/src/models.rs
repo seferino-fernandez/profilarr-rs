@@ -1,4 +1,4 @@
-//! Wire models for Profilarr requests, responses, and operator-facing reports.
+//! Wire models for Profilarr requests and responses.
 //!
 //! The modules mirror the API domains:
 //!
@@ -9,9 +9,7 @@
 //! - [`jobs`] describes queue entries and their latest execution results.
 //! - [`system`] describes health checks and aggregate status reports.
 //!
-//! Most response models preserve Profilarr's wire representation. The
-//! [`JobReport`] type provides operator-facing names for queue data without
-//! changing the underlying values.
+//! Response models keep the field names Profilarr sends.
 
 pub mod announcements;
 pub mod arr;
@@ -37,7 +35,7 @@ pub use databases::{
     UpdateDatabaseInput,
 };
 pub use id::{AnnouncementId, ArrInstanceId, CustomFormatId, DatabaseId, JobId};
-pub use jobs::{JobReport, JobResponse, JobRunResult, JobRunStatus, JobSource, JobStatus};
+pub use jobs::{JobResponse, JobRunResult, JobRunStatus, JobSource, JobStatus};
 pub use system::{
     HealthCheckResponse, HealthStatus, StatusAnnouncements, StatusArr, StatusArrDrift,
     StatusArrDriftDetails, StatusArrSync, StatusArrSyncQualityProfiles, StatusArrSyncSection,

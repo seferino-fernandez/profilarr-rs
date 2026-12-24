@@ -146,7 +146,7 @@ async fn run() -> profilarr_core::Result<()> {
     let created = client.backups().create().await?;
     if let Some(job_id) = created.job_id {
         let job = client.jobs().wait(job_id, JobWaitOptions::default()).await?;
-        println!("backup job {job_id} is {}", job.queue_status);
+        println!("backup job {job_id} is {}", job.status);
     }
     Ok(())
 }

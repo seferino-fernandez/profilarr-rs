@@ -464,7 +464,7 @@ fn jobs_wait_returns_an_immediately_completed_job() {
     let ran = run(&["--output", "json", "jobs", "wait", "44"], &upstream);
     ran.assert_code(0);
     assert!(
-        ran.out.contains("\"queueStatus\": \"success\""),
+        ran.out.contains("\n  \"status\": \"success\""),
         "{}",
         ran.out
     );
@@ -517,17 +517,15 @@ fn json_stdout(args: &[&str], upstream: &InMemory) -> Value {
 }
 
 #[test]
-fn scheduled_job_json_separates_queue_state_from_latest_run() {
+fn scheduled_job_json_keeps_profilarrs_field_names() {
     let upstream = answering(
         Method::GET,
         "/api/v1/jobs/{id}",
         Canned::json(&fixture("get_job.queued_after_skipped_run")),
     );
     let value = json_stdout(&["jobs", "get", "7"], &upstream);
-    assert_eq!(value["queueStatus"], "queued");
-    assert_eq!(value["latestRun"]["status"], "skipped");
-    assert!(value.get("status").is_none());
-    assert!(value.get("result").is_none());
+    assert_eq!(value["status"], "queued");
+    assert_eq!(value["result"]["status"], "skipped");
 }
 
 #[test]
