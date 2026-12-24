@@ -7,6 +7,7 @@
 //! `&'static str` template, and [`Response`] decodes successful bodies and
 //! turns every unsuccessful status into an [`Error`].
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant, SystemTime};
 
 use bytes::Bytes;
@@ -26,7 +27,9 @@ const USER_AGENT: &str = concat!("profilarr-rs/", env!("CARGO_PKG_VERSION"));
 const API_KEY_HEADER: HeaderName = HeaderName::from_static("x-api-key");
 const USER_AGENT_HEADER: HeaderName = reqwest::header::USER_AGENT;
 const MAX_ERROR_BODY_BYTES: usize = 8_192;
-const OVERSIZED_ERROR_MESSAGE: &str = "upstream error response exceeded the 8192-byte limit";
+const CUT_NOTICE: &str = "… (cut at 8192 bytes)";
+/// The fields that can hold the explanation in an error response.
+const EXPLANATION_FIELDS: [&str; 3] = ["message", "detail", "error"];
 const EXPIRED_API_KEY_ERROR: &str = "API key has expired";
 const FORBIDDEN_FALLBACK_MESSAGE: &str = "the API key does not have access to this permission area";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -470,71 +473,62 @@ impl Response {
         if status != allowed {
             return Err(self.into_error().await);
         }
-        if let Some(error) = self.status_error() {
-            return Err(error);
-        }
         let body = self.capped_body().await?;
         if body.len() <= MAX_ERROR_BODY_BYTES
             && let Ok(value) = serde_json::from_slice(&body)
         {
             return Ok(value);
         }
-        Err(Self::api_error(status, &body))
+        Err(Error::Api(ApiError::new(
+            status.as_u16(),
+            explanation(&body),
+        )))
     }
 
+    /// Maps an unsuccessful response to the error for its status, with
+    /// Profilarr's explanation from the body.
+    ///
+    /// A status with its own variant keeps it, with no explanation, when the
+    /// body cannot be read.
     async fn into_error(mut self) -> Error {
-        if let Some(error) = self.status_error() {
-            return error;
-        }
         let status = self.upstream.status();
+        if status.is_redirection() {
+            return self.redirect_error();
+        }
+        let body = self.capped_body().await;
+        let message = body.as_deref().map_or_default(explanation);
         if status == StatusCode::NOT_FOUND
             && let Some((kind, id)) = self.not_found.take()
         {
-            return Error::NotFound { kind, id };
+            return Error::NotFound { kind, id, message };
         }
-        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-            // A failed body read must not hide the status mapping, so it is
-            // treated like a body without an `error` field.
-            let error_text = match self.capped_body().await {
-                Ok(body) => json_text(&body, &["error"]),
-                Err(_error) => None,
-            };
-            if status == StatusCode::FORBIDDEN {
-                // A blank `error` string carries no more than an empty body.
-                return Error::Forbidden {
-                    message: error_text
-                        .filter(|text| !text.trim().is_empty())
-                        .unwrap_or_else(|| FORBIDDEN_FALLBACK_MESSAGE.to_string()),
-                };
-            }
-            if error_text.as_deref() == Some(EXPIRED_API_KEY_ERROR) {
-                return Error::ApiKeyExpired;
-            }
-            return Error::Authentication;
-        }
-        match self.capped_body().await {
-            Ok(body) => Self::api_error(status, &body),
-            Err(error) => error,
+        match status {
+            StatusCode::UNAUTHORIZED if message == EXPIRED_API_KEY_ERROR => Error::ApiKeyExpired,
+            StatusCode::UNAUTHORIZED => Error::Authentication { message },
+            StatusCode::FORBIDDEN if message.trim().is_empty() => Error::Forbidden {
+                message: FORBIDDEN_FALLBACK_MESSAGE.to_string(),
+            },
+            StatusCode::FORBIDDEN => Error::Forbidden { message },
+            StatusCode::TOO_MANY_REQUESTS => Error::RateLimited {
+                retry_after: self.retry_after(),
+                message,
+            },
+            _ => match body {
+                Ok(_) => Error::Api(ApiError::new(status.as_u16(), message)),
+                Err(error) => error,
+            },
         }
     }
 
-    /// Maps statuses whose errors do not depend on the response body.
-    fn status_error(&self) -> Option<Error> {
-        let status = self.upstream.status();
-        if status.is_redirection() {
-            return Some(self.redirect_error());
-        }
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            let retry_after = self
-                .upstream
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| parse_retry_after(value, SystemTime::now()))
-                .unwrap_or(DEFAULT_RETRY_AFTER);
-            return Some(Error::RateLimited { retry_after });
-        }
-        None
+    /// The delay `Retry-After` asks for, or the default when it is missing or
+    /// unreadable.
+    fn retry_after(&self) -> Duration {
+        self.upstream
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| parse_retry_after(value, SystemTime::now()))
+            .unwrap_or(DEFAULT_RETRY_AFTER)
     }
 
     /// Maps an unfollowed 3xx response to [`Error::SetupIncomplete`] when its
@@ -585,22 +579,6 @@ impl Response {
         }
         Ok(body)
     }
-
-    /// Builds [`Error::Api`] once from a body read by [`Self::capped_body`].
-    ///
-    /// The message is the text of the first of Profilarr's `message`,
-    /// `detail`, and `error` fields that is present, when it is a string, or
-    /// else the whole body as lossy UTF-8. An oversized body is replaced by a
-    /// fixed notice.
-    fn api_error(status: StatusCode, body: &[u8]) -> Error {
-        let message = if body.len() > MAX_ERROR_BODY_BYTES {
-            OVERSIZED_ERROR_MESSAGE.to_string()
-        } else {
-            json_text(body, &["message", "detail", "error"])
-                .unwrap_or_else(|| String::from_utf8_lossy(body).into_owned())
-        };
-        Error::Api(ApiError::new(status.as_u16(), message))
-    }
 }
 
 /// Reads a `Retry-After` value as delta-seconds or as an HTTP-date relative
@@ -613,22 +591,26 @@ fn parse_retry_after(value: &str, now: SystemTime) -> Option<Duration> {
     Some(deadline.duration_since(now).unwrap_or_default())
 }
 
-/// Returns the first top-level field of `body` named in `fields` when that
-/// field is a string, or `None` when the body is oversized, is not JSON, has
-/// none of the fields, or its first present field is not a string.
+/// Profilarr's explanation in an error `body`: the text of its one field when
+/// that is one of [`EXPLANATION_FIELDS`], or else the whole body, so nothing
+/// Profilarr sent is dropped. A body over the size limit is cut there and
+/// ends in [`CUT_NOTICE`].
 ///
-/// The body is parsed as lossy UTF-8, so invalid bytes inside a string become
+/// The body is read as lossy UTF-8, so invalid bytes inside a string become
 /// U+FFFD instead of making the whole body unparsable.
-fn json_text(body: &[u8], fields: &[&str]) -> Option<String> {
-    if body.len() > MAX_ERROR_BODY_BYTES {
-        return None;
+fn explanation(body: &[u8]) -> String {
+    if let Some((kept, [_, ..])) = body.split_at_checked(MAX_ERROR_BODY_BYTES) {
+        return format!("{}{CUT_NOTICE}", String::from_utf8_lossy(kept));
     }
-    let parsed = serde_json::from_str::<serde_json::Value>(&String::from_utf8_lossy(body)).ok()?;
-    fields
-        .iter()
-        .find_map(|field| parsed.get(*field))
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
+    let text = String::from_utf8_lossy(body);
+    if let Ok(fields) = serde_json::from_str::<BTreeMap<String, serde_json::Value>>(&text)
+        && fields.len() == 1
+        && let Some((name, serde_json::Value::String(only))) = fields.into_iter().next()
+        && EXPLANATION_FIELDS.contains(&name.as_str())
+    {
+        return only;
+    }
+    text.into_owned()
 }
 
 #[cfg(test)]

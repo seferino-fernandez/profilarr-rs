@@ -76,10 +76,9 @@ then a destructive tool is confirmed. Only then does the tool run. Its result
 is capped by `max_response_bytes`.
 
 Every failure is a tool result with `isError: true`, never a protocol error;
-only an unknown tool name is a protocol error. The text is the error's public
-message, plus Profilarr's own `message`, `detail` or `error` text for a
-rejected or forbidden request. It never carries a URL, a response body, a
-decoder message or a cause chain. When the request may have reached Profilarr
+only an unknown tool name is a protocol error. The text says what failed, with
+everything Profilarr said about it as it sent it; an error response over 8 KiB
+is cut there. When the request may have reached Profilarr
 without an answer (a timeout, or a response that could not be decoded), the
 text says to list before retrying; when a job is still queued or running, it
 says to poll with `profilarr_get_job`.

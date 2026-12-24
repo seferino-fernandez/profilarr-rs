@@ -130,7 +130,7 @@ fn health_reports_unfinished_first_run_setup() {
     ran.assert_code(1);
     assert_eq!(
         ran.err,
-        "profilarr: Profilarr has not finished first-run setup\n"
+        "profilarr: Profilarr has not finished first-run setup (redirected to /auth/setup)\n"
     );
     assert!(server.request().starts_with("get /api/v1/health "));
 }

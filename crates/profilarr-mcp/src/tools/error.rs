@@ -4,33 +4,14 @@
 use profilarr_core::Error;
 use rmcp::model::{CallToolResult, ContentBlock};
 
-/// The most bytes of an upstream message a tool error carries.
-const UPSTREAM_MESSAGE_LIMIT: usize = 512;
-
 /// A failed tool call carrying `message` as its one text block.
 pub(super) fn tool_error(message: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(message)])
 }
 
-/// [`Error::public_message`], then Profilarr's own message for a rejected or
-/// forbidden request, then the next step: never a URL, a response body, a
-/// decoder message or a cause chain.
+/// [`Error::public_message`], then the next step.
 pub(super) fn error_text(error: &Error) -> String {
     let mut text = error.public_message().into_owned();
-    let upstream = if let Error::Api(api) = error {
-        Some(api.message())
-    } else if let Error::Forbidden { message } = error {
-        Some(message.as_str())
-    } else {
-        None
-    };
-    if let Some(upstream) = upstream
-        .map(str::trim)
-        .filter(|upstream| !upstream.is_empty())
-    {
-        text.push_str(": ");
-        text.push_str(truncate(upstream, UPSTREAM_MESSAGE_LIMIT));
-    }
     if let Some(hint) = hint(error) {
         text.push_str("; ");
         text.push_str(hint);
@@ -49,16 +30,6 @@ fn hint(error: &Error) -> Option<&str> {
     }
 }
 
-/// The longest prefix of `text` that fits `limit` bytes and ends on a
-/// character boundary.
-fn truncate(text: &str, limit: usize) -> &str {
-    let mut end = text.len().min(limit);
-    while !text.is_char_boundary(end) {
-        end = end.saturating_sub(1);
-    }
-    text.get(..end).unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -66,7 +37,7 @@ mod tests {
     use profilarr_core::models::JobId;
     use profilarr_core::{Error, TimeoutKind};
 
-    use super::{error_text, truncate};
+    use super::error_text;
 
     #[test]
     fn an_unknown_outcome_says_to_list_before_retrying() {
@@ -97,26 +68,10 @@ mod tests {
         assert_eq!(
             error_text(&Error::NotFound {
                 kind: "database",
-                id: "7".to_string()
+                id: "7".to_string(),
+                message: "Database not found".to_string(),
             }),
-            "database 7 not found (404)"
+            "database 7 not found (404): Database not found"
         );
-    }
-
-    #[test]
-    fn a_forbidden_request_carries_the_permission_area_message() {
-        assert_eq!(
-            error_text(&Error::Forbidden {
-                message: "API key does not have read access to Arr".to_string()
-            }),
-            "permission denied (403): the API key does not have access to this permission \
-             area: API key does not have read access to Arr"
-        );
-    }
-
-    #[test]
-    fn truncation_keeps_whole_characters() {
-        assert_eq!(truncate("éé", 3), "é");
-        assert_eq!(truncate("abc", 8), "abc");
     }
 }

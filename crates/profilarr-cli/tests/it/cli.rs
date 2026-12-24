@@ -488,7 +488,7 @@ fn openapi_csv_lists_the_served_operations_and_json_is_the_document_pretty() {
 }
 
 #[test]
-fn openapi_that_is_not_json_fails_without_quoting_the_body() {
+fn openapi_that_is_not_json_fails() {
     let upstream = answering(
         Method::GET,
         "/api/v1/openapi.json",
@@ -500,7 +500,8 @@ fn openapi_that_is_not_json_fails_without_quoting_the_body() {
         assert_eq!(ran.out, "");
         assert_eq!(
             ran.err,
-            "profilarr: failed to decode response from /api/v1/openapi.json\n"
+            "profilarr: failed to decode response from /api/v1/openapi.json: \
+             expected value at line 1 column 1\n"
         );
     }
 }
@@ -598,8 +599,7 @@ fn scoped_key_403_reports_permission_denied() {
     ran.assert_code(1);
     assert_eq!(
         ran.err,
-        "profilarr: permission denied (403): the API key does not have access to this \
-         permission area: API key does not have read access to Arr\n",
+        "profilarr: permission denied (403): API key does not have read access to Arr\n",
     );
     assert_eq!(upstream.requests().len(), 1);
 }

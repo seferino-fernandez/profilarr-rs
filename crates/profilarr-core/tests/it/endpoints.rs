@@ -233,7 +233,7 @@ async fn health_503_with_undecodable_body_is_api_error() {
 }
 
 #[tokio::test]
-async fn health_oversized_503_body_keeps_limit_error() {
+async fn health_oversized_503_body_is_an_api_error() {
     let upstream = InMemory::new();
     let mut oversized = fixture("get_health.unhealthy");
     oversized["timestamp"] = json!("x".repeat(9_000));
@@ -242,10 +242,7 @@ async fn health_oversized_503_body_keeps_limit_error() {
     let (status, message) = api_error(&client(&upstream).system().health().await.unwrap_err());
 
     assert_eq!(status, 503);
-    assert!(
-        message.contains("exceeded the 8192-byte limit"),
-        "{message}"
-    );
+    assert!(message.ends_with("… (cut at 8192 bytes)"), "{message}");
 }
 
 #[tokio::test]
@@ -290,7 +287,7 @@ async fn health_503_allowance_does_not_apply_to_other_operations() {
 }
 
 #[tokio::test]
-async fn oversized_error_body_is_replaced_not_truncated() {
+async fn oversized_error_body_is_cut_and_says_so() {
     let upstream = InMemory::new();
     reply_raw(
         &upstream,
@@ -310,10 +307,7 @@ async fn oversized_error_body_is_replaced_not_truncated() {
 
     assert_eq!(
         api_error(&client.system().status().await.unwrap_err()),
-        (
-            500,
-            "upstream error response exceeded the 8192-byte limit".to_string()
-        )
+        (500, format!("{}… (cut at 8192 bytes)", "z".repeat(8_192)))
     );
     assert_eq!(
         api_error(&client.arr().list().await.unwrap_err()),
@@ -922,7 +916,10 @@ async fn missing_database_and_backup_are_not_found() {
 
     let error = client.databases().get(database_id(7)).await.unwrap_err();
     assert!(
-        matches!(&error, Error::NotFound { kind: "database", id } if id == "7"),
+        matches!(
+            &error,
+            Error::NotFound { kind: "database", id, message } if id == "7" && message == "not found"
+        ),
         "{error:?}"
     );
     assert!(error.is_not_found());
@@ -934,7 +931,8 @@ async fn missing_database_and_backup_are_not_found() {
     assert!(
         matches!(
             &backup_error,
-            Error::NotFound { kind: "backup", id } if id == "backup-2026-07-21.tar.gz"
+            Error::NotFound { kind: "backup", id, message }
+                if id == "backup-2026-07-21.tar.gz" && message == "not found"
         ),
         "{backup_error:?}"
     );
@@ -1006,7 +1004,7 @@ async fn every_by_id_call_maps_404_to_not_found() {
         assert!(
             matches!(
                 result,
-                Err(Error::NotFound { kind, id }) if kind == expected_kind && id == expected_id
+                Err(Error::NotFound { kind, id, .. }) if kind == expected_kind && id == expected_id
             ),
             "{expected_kind} {expected_id}: {result:?}"
         );
@@ -1070,22 +1068,25 @@ async fn transport_maps_auth_rate_limit_and_invalid_input() {
     upstream.respond(
         Method::GET,
         "/api/v1/status",
-        Canned::status(StatusCode::UNAUTHORIZED),
+        Canned::status(StatusCode::UNAUTHORIZED).with_json(&json!({"error": "no such key"})),
     );
     upstream.respond(
         Method::GET,
         "/api/v1/status",
-        Canned::status(StatusCode::TOO_MANY_REQUESTS).with_header("Retry-After", "17"),
+        Canned::status(StatusCode::TOO_MANY_REQUESTS)
+            .with_header("Retry-After", "17")
+            .with_json(&json!({"error": "slow down"})),
     );
 
     let client = client(&upstream);
     assert!(matches!(
         client.system().status().await.unwrap_err(),
-        Error::Authentication
+        Error::Authentication { message } if message == "no such key"
     ));
     assert!(matches!(
         client.system().status().await.unwrap_err(),
-        Error::RateLimited { retry_after } if retry_after == Duration::from_secs(17)
+        Error::RateLimited { retry_after, message }
+            if retry_after == Duration::from_secs(17) && message == "slow down"
     ));
     assert!(matches!(
         DatabaseId::try_from(0).unwrap_err(),
@@ -1139,7 +1140,7 @@ async fn retry_after_http_date_is_the_time_left_until_it() {
     let error = rate_limited(&date).await;
     let after = SystemTime::now();
 
-    let Error::RateLimited { retry_after } = error else {
+    let Error::RateLimited { retry_after, .. } = error else {
         panic!("expected Error::RateLimited, got {error:?}");
     };
     // The date has whole seconds, so the wait is measured from the truncated
@@ -1159,7 +1160,7 @@ async fn retry_after_in_the_past_is_zero() {
 
     assert!(matches!(
         rate_limited(&date).await,
-        Error::RateLimited { retry_after } if retry_after == Duration::ZERO
+        Error::RateLimited { retry_after, .. } if retry_after == Duration::ZERO
     ));
 }
 
@@ -1174,7 +1175,7 @@ async fn missing_retry_after_falls_back_to_a_minute() {
 
     assert!(matches!(
         client(&upstream).system().status().await.unwrap_err(),
-        Error::RateLimited { retry_after } if retry_after == Duration::from_mins(1)
+        Error::RateLimited { retry_after, .. } if retry_after == Duration::from_mins(1)
     ));
 }
 
@@ -1185,7 +1186,7 @@ async fn unparsable_retry_after_falls_back_to_a_minute() {
         assert!(
             matches!(
                 &error,
-                Error::RateLimited { retry_after } if *retry_after == Duration::from_mins(1)
+                Error::RateLimited { retry_after, .. } if *retry_after == Duration::from_mins(1)
             ),
             "{value}: {error:?}"
         );
@@ -1253,57 +1254,18 @@ async fn forbidden_carries_the_scoped_key_message_on_writes() {
 }
 
 #[tokio::test]
-async fn forbidden_falls_back_when_the_body_has_no_error_text() {
-    let upstream = InMemory::new();
-    upstream.respond(
-        Method::GET,
-        "/api/v1/arr",
-        Canned::status(StatusCode::FORBIDDEN),
-    );
-    reply_raw(&upstream, Method::GET, "/api/v1/arr", 403, "Forbidden");
-
-    let client = client(&upstream);
-    assert_forbidden(&client.arr().list().await.unwrap_err(), FORBIDDEN_FALLBACK);
-    assert_forbidden(&client.arr().list().await.unwrap_err(), FORBIDDEN_FALLBACK);
-}
-
-#[tokio::test]
-async fn forbidden_falls_back_when_the_error_text_is_blank() {
-    let upstream = InMemory::new();
-    reply(
-        &upstream,
-        Method::GET,
-        "/api/v1/arr",
-        403,
-        &json!({"error": ""}),
-    );
-    reply(
-        &upstream,
-        Method::GET,
-        "/api/v1/arr",
-        403,
-        &json!({"error": "   "}),
-    );
-
-    let client = client(&upstream);
-    assert_forbidden(&client.arr().list().await.unwrap_err(), FORBIDDEN_FALLBACK);
-    assert_forbidden(&client.arr().list().await.unwrap_err(), FORBIDDEN_FALLBACK);
-}
-
-#[tokio::test]
-async fn forbidden_falls_back_when_the_body_is_oversized() {
-    let upstream = InMemory::new();
-    reply(
-        &upstream,
-        Method::GET,
-        "/api/v1/arr",
-        403,
-        &json!({"error": "API key does not have read access to Arr", "padding": "x".repeat(8_192)}),
-    );
-
-    let error = client(&upstream).arr().list().await.unwrap_err();
-
-    assert_forbidden(&error, FORBIDDEN_FALLBACK);
+async fn forbidden_falls_back_only_when_the_body_says_nothing() {
+    for (body, expected) in [
+        ("", FORBIDDEN_FALLBACK),
+        (r#"{"error": ""}"#, FORBIDDEN_FALLBACK),
+        (r#"{"error": "   "}"#, FORBIDDEN_FALLBACK),
+        ("Blocked by proxy", "Blocked by proxy"),
+    ] {
+        let upstream = InMemory::new();
+        reply_raw(&upstream, Method::GET, "/api/v1/arr", 403, body);
+        let error = client(&upstream).arr().list().await.unwrap_err();
+        assert_forbidden(&error, expected);
+    }
 }
 
 #[tokio::test]
@@ -1332,7 +1294,7 @@ async fn expired_key_401_is_distinguished_from_other_401s() {
     for _ in 0..4 {
         assert!(matches!(
             client.system().status().await.unwrap_err(),
-            Error::Authentication
+            Error::Authentication { .. }
         ));
     }
 }
@@ -1363,17 +1325,14 @@ fn dot_and_empty_announcement_ids_are_rejected_before_any_request() {
 }
 
 #[tokio::test]
-async fn api_error_message_is_the_extracted_field() {
+async fn api_error_message_is_the_text_of_a_single_explanation_field() {
     let upstream = InMemory::new();
     for (route, body) in [
         (
             "/api/v1/status",
-            json!({"message": "key test-key was refused", "detail": "d", "error": "e"}),
+            json!({"message": "key test-key was refused"}),
         ),
-        (
-            "/api/v1/arr",
-            json!({"detail": "detail names test-key", "error": "e"}),
-        ),
+        ("/api/v1/arr", json!({"detail": "detail names test-key"})),
         (
             "/api/v1/databases",
             json!({"error": "error names test-key"}),
@@ -1422,12 +1381,13 @@ async fn rendered_api_error(body: &'static [u8]) -> String {
 }
 
 #[tokio::test]
-async fn api_error_falls_back_to_the_body_when_the_first_present_field_is_not_a_string() {
+async fn api_error_is_the_whole_body_when_a_field_would_be_lost() {
     for body in [
-        r#"{"message":null,"error":"x"}"#,
-        r#"{"message":42,"error":"e"}"#,
-        r#"{"message":["name must be a string"],"error":"Bad Request"}"#,
-        r#"{"message":null,"detail":"d"}"#,
+        r#"{"message":"name must be unique","error":"Bad Request"}"#,
+        r#"{"error":"busy","code":7}"#,
+        r#"{"message":["name must be a string"]}"#,
+        r#"{"reason":"busy"}"#,
+        r#"{"message":null}"#,
     ] {
         assert_eq!(
             rendered_api_error(body.as_bytes()).await,
@@ -1522,6 +1482,10 @@ async fn text_from_a_response_is_passed_on_exactly_as_sent() {
         .unwrap_err();
     let undecodable = client.databases().get(database_id(7)).await.unwrap_err();
 
+    for error in [&forbidden, &redirected, &failed, &undecodable] {
+        let shown = error.public_message();
+        assert!(shown.contains(CREDENTIAL_LIKE), "{shown}");
+    }
     assert_forbidden(&forbidden, CREDENTIAL_LIKE);
     assert!(
         matches!(&redirected, Error::Redirected { location: Some(text), .. } if text == CREDENTIAL_LIKE),

@@ -261,10 +261,10 @@ for every command.
 | `3` | A check reported failure: `health` found Profilarr `unhealthy` (the report is still printed) |
 | `4` | Queued: `databases sync` or `backups create` without `--wait`, or a job wait that timed out while the job is still queued or running |
 
-Errors print as `profilarr: <message>` on stderr, followed by Profilarr's own
-explanation when it gave one and then each further cause on its own indented
-line, never repeating one. They never include URLs, response bodies or
-decoder text.
+Errors print as `profilarr: <message>` on stderr, with everything Profilarr said
+about the failure as it sent it, then each further cause on its own indented
+line, never repeating one. Line breaks in Profilarr's text print as spaces, and
+an error response over 8 KiB is cut there.
 
 ### Shell completions
 
