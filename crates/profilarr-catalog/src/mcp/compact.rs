@@ -397,10 +397,16 @@ pub struct CompactStatusArr {
     pub arr_type: ArrType,
     /// Whether it takes part in synchronization.
     pub enabled: bool,
-    /// Whether its configuration drifted from Profilarr's; absent before
-    /// the first drift check.
+    /// Configuration drift; absent before the first drift check.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub drifted: Option<bool>,
+    pub drift: Option<CompactStatusArrDrift>,
+}
+
+/// Whether an Arr instance's configuration drifted from Profilarr's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct CompactStatusArrDrift {
+    /// Whether any configuration section drifted.
+    pub drifted: bool,
 }
 
 impl From<StatusDatabase> for CompactStatusDatabase {
@@ -421,7 +427,9 @@ impl From<StatusArr> for CompactStatusArr {
             name: arr.name,
             arr_type: arr.arr_type,
             enabled: arr.enabled,
-            drifted: arr.drift.map(|drift| drift.drifted),
+            drift: arr.drift.map(|drift| CompactStatusArrDrift {
+                drifted: drift.drifted,
+            }),
         }
     }
 }

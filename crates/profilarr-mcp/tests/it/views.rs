@@ -170,7 +170,7 @@ fn more_cases() -> Vec<Case> {
             body: fixture("get_status"),
             arguments: json!({}),
             pointer: "/arrs/0",
-            compact: &["drifted", "enabled", "id", "name", "type"],
+            compact: &["drift", "enabled", "id", "name", "type"],
             full: &["drift", "enabled", "id", "name", "sync", "type"],
         },
     ]
@@ -278,7 +278,7 @@ async fn a_compact_status_counts_without_the_nested_detail() {
                 "name": "Series",
                 "type": "sonarr",
                 "enabled": false,
-                "drifted": true
+                "drift": {"drifted": true}
             }],
             "jobs": {"active": 1, "queued": 15, "nextRunAt": "2026-07-21T13:00:00Z"},
             "backups": {"enabled": true},
