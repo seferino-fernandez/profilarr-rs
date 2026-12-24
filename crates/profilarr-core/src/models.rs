@@ -10,9 +10,8 @@
 //! - [`system`] describes health checks and aggregate status reports.
 //!
 //! Most response models preserve Profilarr's wire representation. The
-//! [`JobReport`] and
-//! [`StatusReport`] types provide operator-facing
-//! names for queue and scheduler data without changing the underlying values.
+//! [`JobReport`] type provides operator-facing names for queue data without
+//! changing the underlying values.
 
 pub mod announcements;
 pub mod arr;
@@ -42,6 +41,6 @@ pub use jobs::{JobReport, JobResponse, JobRunResult, JobRunStatus, JobSource, Jo
 pub use system::{
     HealthCheckResponse, HealthStatus, StatusAnnouncements, StatusArr, StatusArrDrift,
     StatusArrDriftDetails, StatusArrSync, StatusArrSyncQualityProfiles, StatusArrSyncSection,
-    StatusBackups, StatusDatabase, StatusDatabaseCounts, StatusJobs, StatusJobsReport,
-    StatusReport, StatusResponse, StatusSyncStrategy,
+    StatusBackups, StatusDatabase, StatusDatabaseCounts, StatusJobs, StatusResponse,
+    StatusSyncStrategy,
 };

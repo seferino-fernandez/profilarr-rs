@@ -201,7 +201,7 @@ The `profilarr` binary is organised as noun-verb commands:
 
 | Command | Verbs |
 | --- | --- |
-| `profilarr system` | `health` (public server health), `status` (aggregate status, including active and scheduled jobs), `openapi` (the complete served OpenAPI document) |
+| `profilarr system` | `health` (public server health), `status` (aggregate status, including active and queued jobs), `openapi` (the complete served OpenAPI document) |
 | `profilarr arr-instances` | `list` |
 | `profilarr databases` | `list`, `get`, `create`, `update`, `delete`, `sync` |
 | `profilarr jobs` | `get`, `wait` |

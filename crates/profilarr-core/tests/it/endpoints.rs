@@ -137,7 +137,7 @@ async fn status_decodes_every_database_and_arr_field() {
     let status = client(&upstream).system().status().await.unwrap();
 
     assert_eq!(status.jobs.active, 1);
-    assert_eq!(status.jobs.scheduled, 15);
+    assert_eq!(status.jobs.queued, 15);
 
     let [database] = status.databases.as_slice() else {
         panic!("expected one database, got {:?}", status.databases);

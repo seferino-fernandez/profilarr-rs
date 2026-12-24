@@ -2,6 +2,6 @@
 source: crates/profilarr-cli/tests/it/render_snapshots.rs
 expression: "snapshot_text(self.name, &stdout)"
 ---
-Version,Uptime Seconds,Timezone,Active Jobs,Scheduled Jobs,Unread
+Version,Uptime Seconds,Timezone,Active Jobs,Queued Jobs,Unread
 2.0.9,42,America/Phoenix,1,15,3
 ␄

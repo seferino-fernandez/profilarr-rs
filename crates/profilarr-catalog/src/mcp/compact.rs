@@ -8,7 +8,7 @@ use profilarr_core::models::{
     AnnouncementDetail, AnnouncementId, AnnouncementSeverity, AnnouncementSummary, ArrInstance,
     ArrInstanceId, ArrType, BackupFile, BackupName, DatabaseId, DatabaseInstance, JobId, JobReport,
     JobRunStatus, JobStatus, StatusAnnouncements, StatusArr, StatusBackups, StatusDatabase,
-    StatusJobsReport, StatusReport,
+    StatusJobs, StatusResponse,
 };
 use schemars::generate::SchemaGenerator;
 use schemars::{JsonSchema, Schema, json_schema};
@@ -359,7 +359,7 @@ pub struct CompactStatus {
     /// Connected Arr instances.
     pub arrs: Vec<CompactStatusArr>,
     /// Job queue counts.
-    pub jobs: StatusJobsReport,
+    pub jobs: StatusJobs,
     /// Automatic-backup state.
     pub backups: StatusBackups,
     /// Unread announcements.
@@ -428,7 +428,7 @@ impl From<StatusArr> for CompactStatusArr {
     }
 }
 
-impl Compact for StatusReport {
+impl Compact for StatusResponse {
     type View = CompactStatus;
 
     fn compact(self) -> CompactStatus {

@@ -19,7 +19,7 @@ covers Homebrew and how to register it with an MCP client.
 | Tool | Description |
 | --- | --- |
 | `profilarr_get_health` | Current health state and timestamp |
-| `profilarr_get_status` | Aggregate system status with scheduled-job counts |
+| `profilarr_get_status` | Aggregate system status with active and queued job counts |
 | `profilarr_list_arr_instances` | Connected Radarr and Sonarr instances |
 | `profilarr_list_databases` | Linked configuration databases |
 | `profilarr_get_database` | One linked database by positive ID |

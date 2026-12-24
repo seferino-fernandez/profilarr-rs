@@ -1,6 +1,6 @@
 //! System health, aggregate status and the served OpenAPI document.
 
-use profilarr_core::models::{HealthCheckResponse, StatusReport};
+use profilarr_core::models::{HealthCheckResponse, StatusResponse};
 use profilarr_core::{Error, ProfilarrClient};
 
 use super::NoParams;
@@ -48,7 +48,7 @@ pub struct Status;
 
 impl Operation for Status {
     type Params = NoParams;
-    type Output = StatusReport;
+    type Output = StatusResponse;
     const SPEC: Spec = spec! {
         name: "get_status",
         title: "Get Profilarr status",
@@ -59,7 +59,7 @@ impl Operation for Status {
             Column::new("/uptime", "Uptime Seconds"),
             Column::new("/timezone", "Timezone"),
             Column::new("/jobs/active", "Active Jobs"),
-            Column::new("/jobs/scheduled", "Scheduled Jobs"),
+            Column::new("/jobs/queued", "Queued Jobs"),
             Column::new("/announcements/unread", "Unread"),
         ]),
         cli: ("system", "status", shortcut: "status"),

@@ -280,7 +280,7 @@ async fn a_compact_status_counts_without_the_nested_detail() {
                 "enabled": false,
                 "drifted": true
             }],
-            "jobs": {"active": 1, "scheduled": 15, "nextRunAt": "2026-07-21T13:00:00Z"},
+            "jobs": {"active": 1, "queued": 15, "nextRunAt": "2026-07-21T13:00:00Z"},
             "backups": {"enabled": true},
             "announcements": {"unread": 3}
         })

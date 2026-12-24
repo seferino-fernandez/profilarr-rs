@@ -56,7 +56,7 @@ expression: "snapshot_text(self.name, &stdout)"
   ],
   "jobs": {
     "active": 1,
-    "scheduled": 15,
+    "queued": 15,
     "nextRunAt": "2026-07-21T13:00:00Z"
   },
   "backups": {

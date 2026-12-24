@@ -531,15 +531,14 @@ fn scheduled_job_json_separates_queue_state_from_latest_run() {
 }
 
 #[test]
-fn status_json_labels_future_queue_entries_as_scheduled_jobs() {
+fn status_json_keeps_profilarrs_field_names() {
     let upstream = answering(
         Method::GET,
         "/api/v1/status",
         Canned::json(&fixture("get_status")),
     );
     let value = json_stdout(&["status"], &upstream);
-    assert_eq!(value["jobs"]["scheduled"], 15);
-    assert!(value["jobs"].get("queued").is_none());
+    assert_eq!(value["jobs"]["queued"], 15);
 }
 
 #[test]
