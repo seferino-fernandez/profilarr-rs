@@ -1,6 +1,7 @@
 //! Unit checks of the MCP result types.
 
 use serde_json::json;
+use serde_json::value::to_raw_value;
 
 use super::{Items, OpenApiSummary, Verbose, VerboseArgs};
 use crate::ops::NoParams;
@@ -25,7 +26,7 @@ fn items_count_what_they_hold() {
 
 #[test]
 fn an_openapi_summary_lists_sorted_operations() {
-    let summary = OpenApiSummary::from_document(json!({
+    let document = to_raw_value(&json!({
         "info": {"title": "Profilarr", "version": "2.1.0"},
         "paths": {
             "/z": {"post": {}, "get": {}},
@@ -33,6 +34,7 @@ fn an_openapi_summary_lists_sorted_operations() {
         }
     }))
     .unwrap();
+    let summary = OpenApiSummary::from_document(&document).unwrap();
     assert_eq!(
         summary,
         OpenApiSummary {
@@ -50,5 +52,6 @@ fn an_openapi_summary_lists_sorted_operations() {
 
 #[test]
 fn a_document_without_info_does_not_summarize() {
-    OpenApiSummary::from_document(json!({"paths": {}})).unwrap_err();
+    let document = to_raw_value(&json!({"paths": {}})).unwrap();
+    OpenApiSummary::from_document(&document).unwrap_err();
 }
