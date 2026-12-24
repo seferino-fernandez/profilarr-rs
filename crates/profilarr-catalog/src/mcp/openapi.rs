@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 /// A summary of Profilarr's served OpenAPI document, small enough for an
 /// agent's context.
@@ -20,11 +21,13 @@ pub struct OpenApiSummary {
     pub operations: Vec<String>,
 }
 
-/// The parts of an OpenAPI document the summary reads.
+/// The parts of an OpenAPI document the summary reads; operations
+/// stay undecoded text.
 #[derive(Deserialize)]
-struct Document {
+struct Document<'a> {
     info: Info,
-    paths: BTreeMap<String, BTreeMap<String, serde_json::Value>>,
+    #[serde(borrow)]
+    paths: BTreeMap<String, BTreeMap<String, &'a RawValue>>,
 }
 
 #[derive(Deserialize)]
@@ -45,8 +48,8 @@ impl OpenApiSummary {
     ///
     /// Returns the decoder error when `document` has no `info.title`,
     /// `info.version` or `paths` object.
-    pub(crate) fn from_document(document: serde_json::Value) -> serde_json::Result<Self> {
-        let Document { info, paths } = serde_json::from_value(document)?;
+    pub(crate) fn from_document(document: &RawValue) -> serde_json::Result<Self> {
+        let Document { info, paths } = serde_json::from_str(document.get())?;
         let mut operations: Vec<String> = paths
             .iter()
             .flat_map(|(path, item)| {

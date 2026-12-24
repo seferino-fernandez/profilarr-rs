@@ -124,7 +124,8 @@ assert_eq!(upstream.requests()[0].route, "/api/v1/databases");
 ```
 
 When the base URL names `localhost` or a loopback address, the client
-connects directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`. Each request is
+connects directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`. It loads the
+system's root certificates only for an `https` base URL. Each request is
 traced at debug level in a span with its method and route template, followed by
 one event with the status and elapsed milliseconds; the filled path, query,
 body and API key are never recorded.

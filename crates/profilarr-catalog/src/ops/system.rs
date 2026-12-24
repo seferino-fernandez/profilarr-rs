@@ -2,6 +2,7 @@
 
 use profilarr_core::models::{HealthCheckResponse, StatusResponse};
 use profilarr_core::{Error, ProfilarrClient};
+use serde_json::value::RawValue;
 
 use super::NoParams;
 use crate::macros::{cli_shows, mcp_tools, spec};
@@ -78,6 +79,9 @@ impl Operation for Status {
 }
 
 /// Prints Profilarr's served OpenAPI document.
+///
+/// The output is the document's JSON text, checked but not decoded, so the MCP
+/// summary decodes only the parts it reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Openapi;
 
@@ -86,7 +90,7 @@ const OPENAPI_ROUTE: &str = "/api/v1/openapi.json";
 
 impl Operation for Openapi {
     type Params = NoParams;
-    type Output = serde_json::Value;
+    type Output = Box<RawValue>;
     const SPEC: Spec = spec! {
         name: "get_openapi",
         title: "Get OpenAPI document",
@@ -134,10 +138,12 @@ impl crate::mcp::McpOperation for Openapi {
     ///
     /// Returns [`Error::Deserialization`] when the document has no
     /// `info.title`, `info.version` or `paths` object.
-    fn result(output: serde_json::Value, (): ()) -> profilarr_core::Result<Self::Result> {
-        crate::mcp::OpenApiSummary::from_document(output).map_err(|source| Error::Deserialization {
-            endpoint: OPENAPI_ROUTE,
-            source,
+    fn result(output: Box<RawValue>, (): ()) -> profilarr_core::Result<Self::Result> {
+        crate::mcp::OpenApiSummary::from_document(&output).map_err(|source| {
+            Error::Deserialization {
+                endpoint: OPENAPI_ROUTE,
+                source,
+            }
         })
     }
 }
