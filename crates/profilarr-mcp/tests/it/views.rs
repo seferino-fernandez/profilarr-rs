@@ -94,16 +94,16 @@ fn cases() -> Vec<Case> {
             body: fixture("get_job"),
             arguments: json!({"id": 44}),
             pointer: "",
-            compact: &["finishedAt", "id", "jobType", "latestRun", "queueStatus"],
+            compact: &["finishedAt", "id", "jobType", "result", "status"],
             full: &[
                 "createdAt",
                 "finishedAt",
                 "id",
                 "jobType",
-                "latestRun",
-                "queueStatus",
+                "result",
                 "source",
                 "startedAt",
+                "status",
             ],
         },
     ];
@@ -170,7 +170,7 @@ fn more_cases() -> Vec<Case> {
             body: fixture("get_status"),
             arguments: json!({}),
             pointer: "/arrs/0",
-            compact: &["drifted", "enabled", "id", "name", "type"],
+            compact: &["drift", "enabled", "id", "name", "type"],
             full: &["drift", "enabled", "id", "name", "sync", "type"],
         },
     ]
@@ -220,7 +220,7 @@ async fn list_and_get_tools_return_the_compact_view_unless_verbose() {
 }
 
 #[tokio::test]
-async fn a_compact_job_keeps_only_its_latest_run_status() {
+async fn a_compact_job_keeps_only_the_status_of_its_result() {
     let upstream = InMemory::new();
     upstream.respond(
         Method::GET,
@@ -242,8 +242,8 @@ async fn a_compact_job_keeps_only_its_latest_run_status() {
         json!({
             "id": 44,
             "jobType": "pcd.sync",
-            "queueStatus": "success",
-            "latestRun": {"status": "success"},
+            "status": "success",
+            "result": {"status": "success"},
             "finishedAt": "2026-07-21T12:00:02Z"
         })
     );
@@ -278,9 +278,9 @@ async fn a_compact_status_counts_without_the_nested_detail() {
                 "name": "Series",
                 "type": "sonarr",
                 "enabled": false,
-                "drifted": true
+                "drift": {"drifted": true}
             }],
-            "jobs": {"active": 1, "scheduled": 15, "nextRunAt": "2026-07-21T13:00:00Z"},
+            "jobs": {"active": 1, "queued": 15, "nextRunAt": "2026-07-21T13:00:00Z"},
             "backups": {"enabled": true},
             "announcements": {"unread": 3}
         })

@@ -31,7 +31,7 @@ for instance in client.arr().list().await? {
 let created = client.backups().create().await?;
 if let Some(job_id) = created.job_id {
     let completed = client.jobs().wait(job_id, JobWaitOptions::default()).await?;
-    println!("backup job {job_id} is {}", completed.queue_status);
+    println!("backup job {job_id} is {}", completed.status);
 }
 # Ok(())
 # }

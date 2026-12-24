@@ -2,14 +2,16 @@
 //! only the process has (startup, completion hooks, man pages and the stdio
 //! transport) through the real binary with a cleared environment.
 
-use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use assert_cmd::Command;
 use predicates::str::contains;
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
 /// The binary with a cleared environment, so nothing from the developer's
 /// shell reaches it; coverage runs keep their profile output path.
@@ -53,6 +55,14 @@ fn missing_config_flag_file_fails_at_startup() {
         ));
 }
 
+/// A config file holding `toml`, and the directory that keeps it until dropped.
+fn config_file(toml: &str) -> (TempDir, PathBuf) {
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("config.toml");
+    std::fs::write(&config, toml).unwrap();
+    (directory, config)
+}
+
 /// Runs the server with the config file `config`, `env`, and closed stdin.
 fn run_with_config(config: &Path, env: &[(&str, &str)]) -> assert_cmd::assert::Assert {
     profilarr_mcp()
@@ -80,9 +90,7 @@ fn a_bad_config_prints_one_public_line_and_exits_1() {
         ),
         ("", &[("PROFILARR_API_KEY", " ")][..]),
     ] {
-        let directory = tempfile::tempdir().unwrap();
-        let config = directory.path().join("config.toml");
-        std::fs::write(&config, toml).unwrap();
+        let (_directory, config) = config_file(toml);
         let output = run_with_config(&config, env).code(1).get_output().clone();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(stderr.lines().count(), 1, "{toml:?}: {stderr}");
@@ -93,9 +101,7 @@ fn a_bad_config_prints_one_public_line_and_exits_1() {
 
 #[test]
 fn an_invalid_configured_log_level_warns_once_and_serves() {
-    let directory = tempfile::tempdir().unwrap();
-    let config = directory.path().join("config.toml");
-    std::fs::write(&config, "[log]\nlevel = \"loud\"\n").unwrap();
+    let (_directory, config) = config_file("[log]\nlevel = \"loud\"\n");
     let output = run_with_config(&config, &[]).get_output().clone();
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(
@@ -111,14 +117,122 @@ fn an_invalid_configured_log_level_warns_once_and_serves() {
     assert!(stderr.contains("profilarr-mcp starting"), "{stderr}");
 }
 
-/// The one test of the real binary over stdio: it starts without an
-/// upstream or an API key, answers `initialize` and `tools/list`, and exits
-/// cleanly when stdin closes.
+/// The request that opens an MCP session.
+fn initialize() -> Value {
+    json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": "smoke", "version": "0"}
+        }
+    })
+}
+
+/// Answers one request with HTTP 400 on a loopback port, once `until` has
+/// arrived, and returns the server's base URL.
+fn reject_one_request(until: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut stream, _peer) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut chunk = [0_u8; 1024];
+        while !String::from_utf8_lossy(&request).contains(until) {
+            let read = stream.read(&mut chunk).unwrap();
+            assert_ne!(read, 0, "the request ended before {until}");
+            request.extend_from_slice(&chunk[..read]);
+        }
+        let body = r#"{"message":"clone failed"}"#;
+        write!(
+            stream,
+            "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\n\
+             content-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+    base_url
+}
+
+/// A call that submits the token `ghp_sentinel`.
+fn create_database_call() -> Value {
+    json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {
+            "name": "profilarr_create_database",
+            "arguments": {
+                "name": "Main",
+                "repository_url": "https://example.test/database.git",
+                "personal_access_token": "ghp_sentinel"
+            }
+        }
+    })
+}
+
+/// The client sends the token in every way the library handles differently:
+/// before the first request, on a line that is not JSON, in a message that is
+/// not JSON-RPC, and in a call that reaches Profilarr.
+#[test]
+fn no_log_level_records_a_submitted_token_or_the_api_key() {
+    let (_directory, config) = config_file("");
+    let call = create_database_call();
+    let messages = [
+        json!({"jsonrpc": "2.0", "method": "notifications/custom", "params": call["params"]})
+            .to_string(),
+        initialize().to_string(),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string(),
+        format!("{call},"),
+        json!([call]).to_string(),
+        call.to_string(),
+    ]
+    .join("\n");
+    for level in ["PROFILARR_LOG_LEVEL", "RUST_LOG"] {
+        let output = profilarr_mcp()
+            .env("PROFILARR_CONFIG", &config)
+            .env("PROFILARR_BASE_URL", reject_one_request("ghp_sentinel"))
+            .env("PROFILARR_API_KEY", "key-sentinel")
+            .env(level, "trace")
+            .env("NO_COLOR", "1")
+            .write_stdin(format!("{messages}\n"))
+            .timeout(Duration::from_secs(30))
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stdout.contains("clone failed"), "{level}: {stdout}{stderr}");
+        assert!(
+            stderr.contains("rmcp::service: Service started as server"),
+            "{level}: {stderr}"
+        );
+        assert!(stderr.contains("status=400"), "{level}: {stderr}");
+        for secret in ["ghp_sentinel", "key-sentinel"] {
+            assert!(!stderr.contains(secret), "{level}: {stderr}");
+        }
+    }
+}
+
+#[test]
+fn a_session_that_does_not_open_with_a_request_fails_without_quoting_it() {
+    let (_directory, config) = config_file("");
+    let response = json!({
+        "jsonrpc": "2.0", "id": 1, "result": create_database_call()["params"]
+    });
+    profilarr_mcp()
+        .env("PROFILARR_CONFIG", &config)
+        .arg("--quiet")
+        .write_stdin(format!("{response}\n"))
+        .timeout(Duration::from_secs(30))
+        .assert()
+        .code(1)
+        .stderr("profilarr-mcp: the client's first message was not a request\n");
+}
+
+/// The real binary starts without an upstream or an API key, answers
+/// `initialize` and `tools/list`, and exits cleanly when stdin closes.
 #[test]
 fn stdio_initializes_lists_tools_and_exits_cleanly() {
-    let directory = tempfile::tempdir().unwrap();
-    let config = directory.path().join("config.toml");
-    std::fs::write(&config, "").unwrap();
+    let (_directory, config) = config_file("");
     let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("profilarr-mcp"))
         .env_clear()
         .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|value| ("LLVM_PROFILE_FILE", value)))
@@ -141,14 +255,7 @@ fn stdio_initializes_lists_tools_and_exits_cleanly() {
         serde_json::from_str::<Value>(&line).unwrap()
     };
 
-    let initialized = exchange(&[json!({
-        "jsonrpc": "2.0", "id": 1, "method": "initialize",
-        "params": {
-            "protocolVersion": "2025-11-25",
-            "capabilities": {},
-            "clientInfo": {"name": "smoke", "version": "0"}
-        }
-    })]);
+    let initialized = exchange(&[initialize()]);
     assert_eq!(
         initialized["result"]["serverInfo"]["name"], "profilarr-mcp",
         "{initialized}"

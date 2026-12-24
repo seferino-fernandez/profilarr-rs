@@ -6,7 +6,6 @@ mod catalogue;
 mod confirm;
 mod error;
 mod handler;
-mod json;
 mod pipeline;
 mod schema;
 mod server;

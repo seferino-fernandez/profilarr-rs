@@ -19,7 +19,7 @@ covers Homebrew and how to register it with an MCP client.
 | Tool | Description |
 | --- | --- |
 | `profilarr_get_health` | Current health state and timestamp |
-| `profilarr_get_status` | Aggregate system status with scheduled-job counts |
+| `profilarr_get_status` | Aggregate system status with active and queued job counts |
 | `profilarr_list_arr_instances` | Connected Radarr and Sonarr instances |
 | `profilarr_list_databases` | Linked configuration databases |
 | `profilarr_get_database` | One linked database by positive ID |
@@ -73,13 +73,12 @@ Every call of a known tool passes the same checks, in order, before anything
 reaches Profilarr: in read-only mode a write tool is refused; an argument the
 tool does not declare is rejected; the arguments are decoded and validated;
 then a destructive tool is confirmed. Only then does the tool run. Its result
-is redacted once and capped by `max_response_bytes`.
+is capped by `max_response_bytes`.
 
 Every failure is a tool result with `isError: true`, never a protocol error;
-only an unknown tool name is a protocol error. The text is the error's public
-message, plus Profilarr's own `message`, `detail` or `error` text for a
-rejected or forbidden request. It never carries a URL, a response body, a
-decoder message or a cause chain. When the request may have reached Profilarr
+only an unknown tool name is a protocol error. The text says what failed, with
+everything Profilarr said about it as it sent it; an error response over 8 KiB
+is cut there. When the request may have reached Profilarr
 without an answer (a timeout, or a response that could not be decoded), the
 text says to list before retrying; when a job is still queued or running, it
 says to poll with `profilarr_get_job`.

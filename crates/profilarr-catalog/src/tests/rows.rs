@@ -56,7 +56,7 @@ async fn every_operation_sends_exactly_its_row_request() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_table_column_reads_a_value_of_the_redacted_output() {
+async fn every_table_column_reads_a_value_of_the_output() {
     let scratch = tempfile::tempdir().unwrap();
     tokio::fs::write(scratch.path().join(UPLOAD), ARCHIVE)
         .await
@@ -87,14 +87,17 @@ async fn every_table_column_reads_a_value_of_the_redacted_output() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn outputs_are_redacted_with_the_client_key() {
+async fn outputs_are_exactly_what_profilarr_sent() {
     let scratch = tempfile::tempdir().unwrap();
     let rows = request_table(scratch.path());
     let openapi = rows
         .into_iter()
         .find(|row| row.operation == "get_openapi")
         .unwrap();
-    let openapi = openapi.answered_with(Canned::json(&json!({"description": "key test-key"})));
-    let (output, _) = send(openapi).await;
-    assert_eq!(output.unwrap(), json!({"description": "key ********"}));
+    let document = json!({
+        "description": "key test-key, see https://user:pass@example.test/?token=abc",
+        "components": {"securitySchemes": {"apiKey": {"type": "apiKey", "in": "header"}}},
+    });
+    let (output, _) = send(openapi.answered_with(Canned::json(&document))).await;
+    assert_eq!(output.unwrap(), document);
 }

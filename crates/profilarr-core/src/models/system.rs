@@ -1,8 +1,7 @@
 //! Health checks and aggregate system-status models.
 //!
 //! [`HealthCheckResponse`] reports overall availability. [`StatusResponse`]
-//! preserves the aggregate API response, and [`StatusReport`] renames queued
-//! scheduler work for operator-facing output.
+//! summarizes databases, Arr instances, jobs, backups and announcements.
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -263,70 +262,6 @@ pub struct StatusBackups {
 pub struct StatusAnnouncements {
     /// Counts unread announcements after expiry, withdrawal, and version filtering.
     pub unread: i64,
-}
-
-/// Presents queued scheduler entries as scheduled jobs for operator-facing output.
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, Default, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct StatusJobsReport {
-    /// Counts jobs executing when the status response was produced.
-    pub active: i64,
-    /// Counts queue entries waiting for their next scheduled execution.
-    pub scheduled: i64,
-    /// Records the earliest scheduled execution, or remains absent when none exist.
-    #[serde(serialize_with = "crate::models::timestamp::option::serialize")]
-    #[cfg_attr(
-        feature = "schema",
-        schemars(with = "Option<String>", extend("format" = "date-time"))
-    )]
-    pub next_run_at: Option<Timestamp>,
-}
-
-/// Presents aggregate system status with operator-facing scheduler terminology.
-///
-/// Conversion from [`StatusResponse`] preserves every value and renames
-/// [`StatusJobs::queued`] to [`StatusJobsReport::scheduled`].
-#[derive(Debug, Clone, Default, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct StatusReport {
-    /// Identifies the running Profilarr version.
-    pub version: String,
-    /// Measures server uptime in seconds.
-    pub uptime: i64,
-    /// Names the server's configured IANA timezone.
-    pub timezone: String,
-    /// Summarizes every linked configuration database.
-    pub databases: Vec<StatusDatabase>,
-    /// Summarizes every connected Radarr or Sonarr instance.
-    pub arrs: Vec<StatusArr>,
-    /// Presents the job queue with scheduled-work terminology.
-    pub jobs: StatusJobsReport,
-    /// Summarizes automatic-backup state.
-    pub backups: StatusBackups,
-    /// Summarizes visible unread announcements.
-    pub announcements: StatusAnnouncements,
-}
-
-impl From<StatusResponse> for StatusReport {
-    fn from(status: StatusResponse) -> Self {
-        Self {
-            version: status.version,
-            uptime: status.uptime,
-            timezone: status.timezone,
-            databases: status.databases,
-            arrs: status.arrs,
-            jobs: StatusJobsReport {
-                active: status.jobs.active,
-                scheduled: status.jobs.queued,
-                next_run_at: status.jobs.next_run_at,
-            },
-            backups: status.backups,
-            announcements: status.announcements,
-        }
-    }
 }
 
 #[cfg(test)]

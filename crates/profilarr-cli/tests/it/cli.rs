@@ -464,7 +464,7 @@ fn jobs_wait_returns_an_immediately_completed_job() {
     let ran = run(&["--output", "json", "jobs", "wait", "44"], &upstream);
     ran.assert_code(0);
     assert!(
-        ran.out.contains("\"queueStatus\": \"success\""),
+        ran.out.contains("\n  \"status\": \"success\""),
         "{}",
         ran.out
     );
@@ -488,7 +488,7 @@ fn openapi_csv_lists_the_served_operations_and_json_is_the_document_pretty() {
 }
 
 #[test]
-fn openapi_that_is_not_json_fails_without_quoting_the_body() {
+fn openapi_that_is_not_json_fails() {
     let upstream = answering(
         Method::GET,
         "/api/v1/openapi.json",
@@ -500,7 +500,8 @@ fn openapi_that_is_not_json_fails_without_quoting_the_body() {
         assert_eq!(ran.out, "");
         assert_eq!(
             ran.err,
-            "profilarr: failed to decode response from /api/v1/openapi.json\n"
+            "profilarr: failed to decode response from /api/v1/openapi.json: \
+             expected value at line 1 column 1\n"
         );
     }
 }
@@ -516,29 +517,26 @@ fn json_stdout(args: &[&str], upstream: &InMemory) -> Value {
 }
 
 #[test]
-fn scheduled_job_json_separates_queue_state_from_latest_run() {
+fn scheduled_job_json_keeps_profilarrs_field_names() {
     let upstream = answering(
         Method::GET,
         "/api/v1/jobs/{id}",
         Canned::json(&fixture("get_job.queued_after_skipped_run")),
     );
     let value = json_stdout(&["jobs", "get", "7"], &upstream);
-    assert_eq!(value["queueStatus"], "queued");
-    assert_eq!(value["latestRun"]["status"], "skipped");
-    assert!(value.get("status").is_none());
-    assert!(value.get("result").is_none());
+    assert_eq!(value["status"], "queued");
+    assert_eq!(value["result"]["status"], "skipped");
 }
 
 #[test]
-fn status_json_labels_future_queue_entries_as_scheduled_jobs() {
+fn status_json_keeps_profilarrs_field_names() {
     let upstream = answering(
         Method::GET,
         "/api/v1/status",
         Canned::json(&fixture("get_status")),
     );
     let value = json_stdout(&["status"], &upstream);
-    assert_eq!(value["jobs"]["scheduled"], 15);
-    assert!(value["jobs"].get("queued").is_none());
+    assert_eq!(value["jobs"]["queued"], 15);
 }
 
 #[test]
@@ -598,8 +596,7 @@ fn scoped_key_403_reports_permission_denied() {
     ran.assert_code(1);
     assert_eq!(
         ran.err,
-        "profilarr: permission denied (403): the API key does not have access to this \
-         permission area: API key does not have read access to Arr\n",
+        "profilarr: permission denied (403): API key does not have read access to Arr\n",
     );
     assert_eq!(upstream.requests().len(), 1);
 }

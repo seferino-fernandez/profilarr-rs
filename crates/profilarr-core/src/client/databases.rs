@@ -85,7 +85,6 @@ impl<'a> Databases<'a> {
     pub async fn create(&self, input: &CreateDatabaseInput) -> crate::Result<DatabaseInstance> {
         self.transport
             .request(requests::create(input)?)?
-            .redacting(input.personal_access_token.as_ref())
             .transfer()
             .send()
             .await?
@@ -117,7 +116,6 @@ impl<'a> Databases<'a> {
         self.transport
             .request(requests::update(id, input)?)?
             .not_found("database", &id.to_string())
-            .redacting(input.personal_access_token.as_ref())
             .send()
             .await?
             .json()

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use reqwest::StatusCode;
 
-use crate::models::{HealthCheckResponse, StatusReport, StatusResponse};
+use crate::models::{HealthCheckResponse, StatusResponse};
 use crate::requests::system as requests;
 use crate::transport::Transport;
 
@@ -49,7 +49,7 @@ impl<'a> System<'a> {
             .await
     }
 
-    /// Fetches aggregate system status as a [`StatusReport`].
+    /// Fetches aggregate system status.
     ///
     /// `GET /api/v1/status`
     ///
@@ -61,14 +61,13 @@ impl<'a> System<'a> {
     ///
     /// This method is cancel safe. Dropping the future stops the status request
     /// without changing client state.
-    pub async fn status(&self) -> crate::Result<StatusReport> {
+    pub async fn status(&self) -> crate::Result<StatusResponse> {
         self.transport
             .request(requests::status()?)?
             .send()
             .await?
-            .json::<StatusResponse>()
+            .json()
             .await
-            .map(StatusReport::from)
     }
 
     /// Fetches the OpenAPI document served by Profilarr, as the bytes of the

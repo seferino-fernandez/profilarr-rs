@@ -17,9 +17,8 @@ use profilarr_core::{
 use serde_json::{Value, json};
 
 use crate::common::{
-    FORBIDDEN_FALLBACK, announcement_id, assert_forbidden, at, backup_name, client,
-    client_with_key, database_id, fixture, fixture_with, job_id, keyless, sent, sent_empty,
-    upload_name, without_nulls,
+    FORBIDDEN_FALLBACK, announcement_id, assert_forbidden, at, backup_name, client, database_id,
+    fixture, fixture_with, job_id, keyless, sent, sent_empty, upload_name, without_nulls,
 };
 
 /// Answers `method` on `route` with `status` and `body` as JSON.
@@ -138,7 +137,7 @@ async fn status_decodes_every_database_and_arr_field() {
     let status = client(&upstream).system().status().await.unwrap();
 
     assert_eq!(status.jobs.active, 1);
-    assert_eq!(status.jobs.scheduled, 15);
+    assert_eq!(status.jobs.queued, 15);
 
     let [database] = status.databases.as_slice() else {
         panic!("expected one database, got {:?}", status.databases);
@@ -229,12 +228,12 @@ async fn health_503_with_undecodable_body_is_api_error() {
 
     assert_eq!(
         api_error(&error),
-        (503, "upstream down for ********".to_string())
+        (503, "upstream down for test-key".to_string())
     );
 }
 
 #[tokio::test]
-async fn health_oversized_503_body_keeps_limit_error() {
+async fn health_oversized_503_body_is_an_api_error() {
     let upstream = InMemory::new();
     let mut oversized = fixture("get_health.unhealthy");
     oversized["timestamp"] = json!("x".repeat(9_000));
@@ -243,10 +242,7 @@ async fn health_oversized_503_body_keeps_limit_error() {
     let (status, message) = api_error(&client(&upstream).system().health().await.unwrap_err());
 
     assert_eq!(status, 503);
-    assert!(
-        message.contains("exceeded the 8192-byte limit"),
-        "{message}"
-    );
+    assert!(message.ends_with("… (cut at 8192 bytes)"), "{message}");
 }
 
 #[tokio::test]
@@ -291,56 +287,7 @@ async fn health_503_allowance_does_not_apply_to_other_operations() {
 }
 
 #[tokio::test]
-async fn error_body_redacts_every_occurrence_of_the_api_key() {
-    let upstream = InMemory::new();
-    reply_raw(
-        &upstream,
-        Method::GET,
-        "/api/v1/status",
-        500,
-        "rejected test-key; retry with test-key",
-    );
-
-    let error = client(&upstream).system().status().await.unwrap_err();
-
-    let (status, message) = api_error(&error);
-    assert_eq!(status, 500);
-    assert_eq!(message, "rejected ********; retry with ********");
-}
-
-#[tokio::test]
-async fn error_bodies_mask_url_credentials_and_the_api_key() {
-    let upstream = InMemory::new();
-    let text = "clone of https://ghp_x@github.com/r failed for key test-key";
-    reply_raw(&upstream, Method::GET, "/api/v1/status", 500, text);
-    reply(
-        &upstream,
-        Method::GET,
-        "/api/v1/arr",
-        403,
-        &json!({ "error": text }),
-    );
-    let client = client(&upstream);
-
-    let (_status, api_message) = api_error(&client.system().status().await.unwrap_err());
-    let forbidden = client.arr().list().await.unwrap_err();
-
-    let Error::Forbidden {
-        message: forbidden_message,
-    } = forbidden
-    else {
-        panic!("expected Error::Forbidden, got {forbidden:?}");
-    };
-    for message in [api_message, forbidden_message] {
-        assert_eq!(
-            message,
-            "clone of https://********@github.com/r failed for key ********"
-        );
-    }
-}
-
-#[tokio::test]
-async fn oversized_error_body_is_replaced_not_truncated() {
+async fn oversized_error_body_is_cut_and_says_so() {
     let upstream = InMemory::new();
     reply_raw(
         &upstream,
@@ -360,10 +307,7 @@ async fn oversized_error_body_is_replaced_not_truncated() {
 
     assert_eq!(
         api_error(&client.system().status().await.unwrap_err()),
-        (
-            500,
-            "upstream error response exceeded the 8192-byte limit".to_string()
-        )
+        (500, format!("{}… (cut at 8192 bytes)", "z".repeat(8_192)))
     );
     assert_eq!(
         api_error(&client.arr().list().await.unwrap_err()),
@@ -706,83 +650,8 @@ async fn database_create_rejects_pat_with_explicit_strategy_before_network_io() 
     assert_eq!(upstream.requests(), []);
 }
 
-/// Asserts that a rendered error chain keeps the failure but not the token.
-fn assert_token_masked(error: &Error) {
-    let rendered = format!("{error:#}");
-    assert!(!rendered.contains("ghp_sentinel"), "{rendered}");
-    assert!(rendered.contains("********"), "{rendered}");
-    let debug = format!("{error:?}");
-    assert!(!debug.contains("ghp_sentinel"), "{debug}");
-    let public = error.public_message();
-    assert!(!public.contains("ghp_sentinel"), "{public}");
-}
-
 #[tokio::test]
-async fn database_create_error_masks_the_submitted_token() {
-    let upstream = InMemory::new();
-    reply(
-        &upstream,
-        Method::POST,
-        "/api/v1/databases",
-        400,
-        &json!({
-            "message": "clone of https://ghp_sentinel@github.com/o/r.git failed: token ghp_sentinel rejected"
-        }),
-    );
-    let mut input = CreateDatabaseInput::new("DB", "https://github.com/o/r.git");
-    input.personal_access_token = Some(SecretString::from("ghp_sentinel"));
-    input.git_user_name = Some("Operator".to_string());
-    input.git_user_email = Some("operator@example.test".to_string());
-
-    let error = client(&upstream)
-        .databases()
-        .create(&input)
-        .await
-        .unwrap_err();
-
-    assert!(
-        matches!(&error, Error::Api(api) if api.status() == 400),
-        "{error:?}"
-    );
-    assert_token_masked(&error);
-}
-
-#[tokio::test]
-async fn api_error_masks_credentials_the_client_never_sent() {
-    let upstream = InMemory::new();
-    for (route, body) in [
-        (
-            "/api/v1/databases",
-            json!({"message": "clone failed for https://ghp_sentinel@github.com/o/r"}),
-        ),
-        (
-            "/api/v1/arr",
-            json!({"error": "echoed Authorization: Bearer ghp_sentinel and Cookie: sid=ghp_sentinel"}),
-        ),
-        (
-            "/api/v1/status",
-            json!({"detail": "refused token=ghp_sentinel"}),
-        ),
-    ] {
-        reply(&upstream, Method::GET, route, 400, &body);
-    }
-
-    let client = client(&upstream);
-    for error in [
-        client.databases().list().await.map(drop).unwrap_err(),
-        client.arr().list().await.map(drop).unwrap_err(),
-        client.system().status().await.map(drop).unwrap_err(),
-    ] {
-        assert!(
-            matches!(&error, Error::Api(api) if api.status() == 400),
-            "{error:?}"
-        );
-        assert_token_masked(&error);
-    }
-}
-
-#[tokio::test]
-async fn database_update_error_masks_the_submitted_token() {
+async fn database_update_error_keeps_the_token_profilarr_echoed() {
     let upstream = InMemory::new();
     reply_raw(
         &upstream,
@@ -802,11 +671,10 @@ async fn database_update_error_masks_the_submitted_token() {
         .await
         .unwrap_err();
 
-    assert!(
-        matches!(&error, Error::Api(api) if api.status() == 500),
-        "{error:?}"
+    assert_eq!(
+        api_error(&error),
+        (500, "pull failed with token \"ghp_sentinel\"".to_string())
     );
-    assert_token_masked(&error);
     assert_eq!(
         upstream.requests(),
         [sent(
@@ -816,29 +684,6 @@ async fn database_update_error_masks_the_submitted_token() {
             RecordedBody::Json(json!({"personal_access_token": "ghp_sentinel"}))
         )]
     );
-}
-
-#[tokio::test(start_paused = true)]
-async fn job_failure_masks_a_credentialed_repository_url() {
-    let upstream = InMemory::new();
-    upstream.respond(
-        Method::GET,
-        "/api/v1/jobs/{id}",
-        Canned::json(&fixture_with("get_job.failed", |job| {
-            job["result"]["error"] = json!(
-                "fatal: could not read from https://x-access-token:ghp_sentinel@github.com/o/r.git"
-            );
-        })),
-    );
-
-    let error = client(&upstream)
-        .jobs()
-        .wait(job_id(48), JobWaitOptions::default())
-        .await
-        .unwrap_err();
-
-    assert!(matches!(error, Error::JobFailed { .. }), "{error:?}");
-    assert_token_masked(&error);
 }
 
 #[tokio::test(start_paused = true)]
@@ -853,20 +698,18 @@ async fn job_operation_matches_wire_contract() {
 
     let job = client.jobs().get(job_id(44)).await.unwrap();
     assert_eq!(job.id, Some(job_id(44)));
-    assert_eq!(job.queue_status.to_string(), "success");
-    let latest_run = job.latest_run.as_ref().unwrap();
-    assert_eq!(latest_run.status, JobRunStatus::Success);
-    assert_eq!(latest_run.output.as_deref(), Some("done"));
-    assert_eq!(latest_run.error, None);
-    assert_eq!(latest_run.duration_ms, 1000);
+    assert_eq!(job.status.to_string(), "success");
+    let result = job.result.as_ref().unwrap();
+    assert_eq!(result.status, JobRunStatus::Success);
+    assert_eq!(result.output.as_deref(), Some("done"));
+    assert_eq!(result.error, None);
+    assert_eq!(result.duration_ms, 1000);
     let completed = client
         .jobs()
         .wait(job_id(44), JobWaitOptions::default())
         .await
         .unwrap();
-    assert_eq!(completed.id, Some(job_id(44)));
-    assert_eq!(completed.queue_status, job.queue_status);
-    assert_eq!(completed.latest_run, job.latest_run);
+    assert_eq!(completed, job);
     let job_request = sent_empty(
         Method::GET,
         "/api/v1/jobs/{id}",
@@ -1071,7 +914,10 @@ async fn missing_database_and_backup_are_not_found() {
 
     let error = client.databases().get(database_id(7)).await.unwrap_err();
     assert!(
-        matches!(&error, Error::NotFound { kind: "database", id } if id == "7"),
+        matches!(
+            &error,
+            Error::NotFound { kind: "database", id, message } if id == "7" && message == "not found"
+        ),
         "{error:?}"
     );
     assert!(error.is_not_found());
@@ -1083,7 +929,8 @@ async fn missing_database_and_backup_are_not_found() {
     assert!(
         matches!(
             &backup_error,
-            Error::NotFound { kind: "backup", id } if id == "backup-2026-07-21.tar.gz"
+            Error::NotFound { kind: "backup", id, message }
+                if id == "backup-2026-07-21.tar.gz" && message == "not found"
         ),
         "{backup_error:?}"
     );
@@ -1155,7 +1002,7 @@ async fn every_by_id_call_maps_404_to_not_found() {
         assert!(
             matches!(
                 result,
-                Err(Error::NotFound { kind, id }) if kind == expected_kind && id == expected_id
+                Err(Error::NotFound { kind, id, .. }) if kind == expected_kind && id == expected_id
             ),
             "{expected_kind} {expected_id}: {result:?}"
         );
@@ -1219,22 +1066,25 @@ async fn transport_maps_auth_rate_limit_and_invalid_input() {
     upstream.respond(
         Method::GET,
         "/api/v1/status",
-        Canned::status(StatusCode::UNAUTHORIZED),
+        Canned::status(StatusCode::UNAUTHORIZED).with_json(&json!({"error": "no such key"})),
     );
     upstream.respond(
         Method::GET,
         "/api/v1/status",
-        Canned::status(StatusCode::TOO_MANY_REQUESTS).with_header("Retry-After", "17"),
+        Canned::status(StatusCode::TOO_MANY_REQUESTS)
+            .with_header("Retry-After", "17")
+            .with_json(&json!({"error": "slow down"})),
     );
 
     let client = client(&upstream);
     assert!(matches!(
         client.system().status().await.unwrap_err(),
-        Error::Authentication
+        Error::Authentication { message } if message == "no such key"
     ));
     assert!(matches!(
         client.system().status().await.unwrap_err(),
-        Error::RateLimited { retry_after } if retry_after == Duration::from_secs(17)
+        Error::RateLimited { retry_after, message }
+            if retry_after == Duration::from_secs(17) && message == "slow down"
     ));
     assert!(matches!(
         DatabaseId::try_from(0).unwrap_err(),
@@ -1288,7 +1138,7 @@ async fn retry_after_http_date_is_the_time_left_until_it() {
     let error = rate_limited(&date).await;
     let after = SystemTime::now();
 
-    let Error::RateLimited { retry_after } = error else {
+    let Error::RateLimited { retry_after, .. } = error else {
         panic!("expected Error::RateLimited, got {error:?}");
     };
     // The date has whole seconds, so the wait is measured from the truncated
@@ -1308,7 +1158,7 @@ async fn retry_after_in_the_past_is_zero() {
 
     assert!(matches!(
         rate_limited(&date).await,
-        Error::RateLimited { retry_after } if retry_after == Duration::ZERO
+        Error::RateLimited { retry_after, .. } if retry_after == Duration::ZERO
     ));
 }
 
@@ -1323,7 +1173,7 @@ async fn missing_retry_after_falls_back_to_a_minute() {
 
     assert!(matches!(
         client(&upstream).system().status().await.unwrap_err(),
-        Error::RateLimited { retry_after } if retry_after == Duration::from_mins(1)
+        Error::RateLimited { retry_after, .. } if retry_after == Duration::from_mins(1)
     ));
 }
 
@@ -1334,7 +1184,7 @@ async fn unparsable_retry_after_falls_back_to_a_minute() {
         assert!(
             matches!(
                 &error,
-                Error::RateLimited { retry_after } if *retry_after == Duration::from_mins(1)
+                Error::RateLimited { retry_after, .. } if *retry_after == Duration::from_mins(1)
             ),
             "{value}: {error:?}"
         );
@@ -1402,74 +1252,18 @@ async fn forbidden_carries_the_scoped_key_message_on_writes() {
 }
 
 #[tokio::test]
-async fn forbidden_falls_back_when_the_body_has_no_error_text() {
-    let upstream = InMemory::new();
-    upstream.respond(
-        Method::GET,
-        "/api/v1/arr",
-        Canned::status(StatusCode::FORBIDDEN),
-    );
-    reply_raw(&upstream, Method::GET, "/api/v1/arr", 403, "Forbidden");
-
-    let client = client(&upstream);
-    assert_forbidden(&client.arr().list().await.unwrap_err(), FORBIDDEN_FALLBACK);
-    assert_forbidden(&client.arr().list().await.unwrap_err(), FORBIDDEN_FALLBACK);
-}
-
-#[tokio::test]
-async fn forbidden_falls_back_when_the_error_text_is_blank() {
-    let upstream = InMemory::new();
-    reply(
-        &upstream,
-        Method::GET,
-        "/api/v1/arr",
-        403,
-        &json!({"error": ""}),
-    );
-    reply(
-        &upstream,
-        Method::GET,
-        "/api/v1/arr",
-        403,
-        &json!({"error": "   "}),
-    );
-
-    let client = client(&upstream);
-    assert_forbidden(&client.arr().list().await.unwrap_err(), FORBIDDEN_FALLBACK);
-    assert_forbidden(&client.arr().list().await.unwrap_err(), FORBIDDEN_FALLBACK);
-}
-
-#[tokio::test]
-async fn forbidden_falls_back_when_the_body_is_oversized() {
-    let upstream = InMemory::new();
-    reply(
-        &upstream,
-        Method::GET,
-        "/api/v1/arr",
-        403,
-        &json!({"error": "API key does not have read access to Arr", "padding": "x".repeat(8_192)}),
-    );
-
-    let error = client(&upstream).arr().list().await.unwrap_err();
-
-    assert_forbidden(&error, FORBIDDEN_FALLBACK);
-}
-
-#[tokio::test]
-async fn forbidden_message_redacts_the_api_key() {
-    let upstream = InMemory::new();
-    reply(
-        &upstream,
-        Method::GET,
-        "/api/v1/arr",
-        403,
-        &json!({"error": "API key test-key does not have read access to Arr"}),
-    );
-
-    let error = client(&upstream).arr().list().await.unwrap_err();
-
-    assert_forbidden(&error, "API key ******** does not have read access to Arr");
-    assert!(!error.to_string().contains("test-key"));
+async fn forbidden_falls_back_only_when_the_body_says_nothing() {
+    for (body, expected) in [
+        ("", FORBIDDEN_FALLBACK),
+        (r#"{"error": ""}"#, FORBIDDEN_FALLBACK),
+        (r#"{"error": "   "}"#, FORBIDDEN_FALLBACK),
+        ("Blocked by proxy", "Blocked by proxy"),
+    ] {
+        let upstream = InMemory::new();
+        reply_raw(&upstream, Method::GET, "/api/v1/arr", 403, body);
+        let error = client(&upstream).arr().list().await.unwrap_err();
+        assert_forbidden(&error, expected);
+    }
 }
 
 #[tokio::test]
@@ -1498,7 +1292,7 @@ async fn expired_key_401_is_distinguished_from_other_401s() {
     for _ in 0..4 {
         assert!(matches!(
             client.system().status().await.unwrap_err(),
-            Error::Authentication
+            Error::Authentication { .. }
         ));
     }
 }
@@ -1529,17 +1323,14 @@ fn dot_and_empty_announcement_ids_are_rejected_before_any_request() {
 }
 
 #[tokio::test]
-async fn api_error_message_is_the_extracted_redacted_field() {
+async fn api_error_message_is_the_text_of_a_single_explanation_field() {
     let upstream = InMemory::new();
     for (route, body) in [
         (
             "/api/v1/status",
-            json!({"message": "key test-key was refused", "detail": "d", "error": "e"}),
+            json!({"message": "key test-key was refused"}),
         ),
-        (
-            "/api/v1/arr",
-            json!({"detail": "detail names test-key", "error": "e"}),
-        ),
+        ("/api/v1/arr", json!({"detail": "detail names test-key"})),
         (
             "/api/v1/databases",
             json!({"error": "error names test-key"}),
@@ -1555,9 +1346,9 @@ async fn api_error_message_is_the_extracted_redacted_field() {
         client.databases().list().await.map(drop).unwrap_err(),
     ];
     let expected_messages = [
-        "key ******** was refused",
-        "detail names ********",
-        "error names ********",
+        "key test-key was refused",
+        "detail names test-key",
+        "error names test-key",
     ];
     for (error, expected) in errors.iter().zip(expected_messages) {
         assert!(
@@ -1588,12 +1379,13 @@ async fn rendered_api_error(body: &'static [u8]) -> String {
 }
 
 #[tokio::test]
-async fn api_error_falls_back_to_the_body_when_the_first_present_field_is_not_a_string() {
+async fn api_error_is_the_whole_body_when_a_field_would_be_lost() {
     for body in [
-        r#"{"message":null,"error":"x"}"#,
-        r#"{"message":42,"error":"e"}"#,
-        r#"{"message":["name must be a string"],"error":"Bad Request"}"#,
-        r#"{"message":null,"detail":"d"}"#,
+        r#"{"message":"name must be unique","error":"Bad Request"}"#,
+        r#"{"error":"busy","code":7}"#,
+        r#"{"message":["name must be a string"]}"#,
+        r#"{"reason":"busy"}"#,
+        r#"{"message":null}"#,
     ] {
         assert_eq!(
             rendered_api_error(body.as_bytes()).await,
@@ -1618,7 +1410,7 @@ async fn api_error_with_blank_extracted_text_renders_like_an_empty_body() {
 }
 
 #[tokio::test]
-async fn api_error_message_keeps_a_non_json_body_as_redacted_text() {
+async fn api_error_message_keeps_a_non_json_body_as_text() {
     let upstream = InMemory::new();
     reply_raw(
         &upstream,
@@ -1640,155 +1432,71 @@ async fn api_error_message_keeps_a_non_json_body_as_redacted_text() {
     assert!(matches!(
         &error,
         Error::Api(api)
-            if api.status() == 502 && api.message() == "<html><body>Bad gateway for ********</body></html>"
+            if api.status() == 502 && api.message() == "<html><body>Bad gateway for test-key</body></html>"
     ));
     assert_eq!(
         error.to_string(),
-        "API error (502): <html><body>Bad gateway for ********</body></html>"
+        "API error (502): <html><body>Bad gateway for test-key</body></html>"
     );
     let arr_error = client.arr().list().await.unwrap_err();
     assert_eq!(arr_error.to_string(), r#"API error (500): {"code":7}"#);
 }
 
-/// Responses that each echo the API key `test-key` in a different place.
-fn key_echoing_responses() -> [(&'static str, Canned); 8] {
-    [
-        (
-            "/api/v1/status",
-            Canned::status(StatusCode::INTERNAL_SERVER_ERROR)
-                .with_json(&json!({"message": "test-key"})),
-        ),
-        (
-            "/api/v1/arr",
-            Canned::status(StatusCode::INTERNAL_SERVER_ERROR).with_body("plain test-key text"),
-        ),
-        (
-            "/api/v1/databases",
-            Canned::status(StatusCode::FORBIDDEN)
-                .with_json(&json!({"error": "no access for test-key"})),
-        ),
-        (
-            "/api/v1/backups",
-            Canned::status(StatusCode::INTERNAL_SERVER_ERROR)
-                .with_body(format!("test-key{}", "x".repeat(8_192))),
-        ),
-        (
-            "/api/v1/backups/settings",
-            Canned::status(StatusCode::FOUND)
-                .with_header("location", "https://sso.example/?k=test-key"),
-        ),
-        (
-            "/api/v1/announcements",
-            Canned::json(&json!({"unexpected": "test-key"})),
-        ),
-        (
-            "/api/v1/databases/{id}",
-            Canned::json(&json!({"id": "test-key"})),
-        ),
-        (
-            "/api/v1/jobs/{id}",
-            Canned::json(&fixture_with("get_job.failed", |job| {
-                *job.pointer_mut("/result/error").unwrap() = json!("bad test-key");
-            })),
-        ),
-    ]
-}
+/// Text a masking rule would be tempted to change: the client's own API key,
+/// a credentialed URL and key-value pairs.
+const CREDENTIAL_LIKE: &str =
+    "key test-key, url https://user:ghp_sentinel@example.test/r?token=abc, password: hunter2";
 
 #[tokio::test(start_paused = true)]
-async fn api_key_never_appears_in_error_display_or_debug() {
+async fn text_from_a_response_is_passed_on_exactly_as_sent() {
     let upstream = InMemory::new();
-    for (route, response) in key_echoing_responses() {
-        upstream.respond(Method::GET, route, response);
-    }
-
-    let client = client(&upstream);
-    let errors = [
-        client.system().status().await.map(drop).unwrap_err(),
-        client.arr().list().await.map(drop).unwrap_err(),
-        client.databases().list().await.map(drop).unwrap_err(),
-        client.backups().list().await.map(drop).unwrap_err(),
-        client.backups().settings().await.map(drop).unwrap_err(),
-        client.announcements().list().await.map(drop).unwrap_err(),
-        client
-            .databases()
-            .get(database_id(7))
-            .await
-            .map(drop)
-            .unwrap_err(),
-        client
-            .jobs()
-            .wait(job_id(45), JobWaitOptions::default())
-            .await
-            .map(drop)
-            .unwrap_err(),
-    ];
-
-    assert!(matches!(errors.get(4), Some(Error::Redirected { .. })));
-    assert!(matches!(errors.get(5), Some(Error::Deserialization { .. })));
-    assert!(matches!(errors.get(6), Some(Error::Deserialization { .. })));
-    assert!(matches!(errors.get(7), Some(Error::JobFailed { .. })));
-    for error in &errors {
-        let display = error.to_string();
-        let debug = format!("{error:?}");
-        assert!(!display.contains("test-key"), "{display}");
-        assert!(!debug.contains("test-key"), "{debug}");
-    }
-}
-
-const ESCAPABLE_KEY: &str = r#"abc"def\ghi-0123456789abcdef0123456789"#;
-const ESCAPED_KEY: &str = r#"abc\"def\\ghi-0123456789abcdef0123456789"#;
-
-/// Answers `route` with `response` for a client whose API key JSON escapes.
-fn escapable_key_client(route: &'static str, response: Canned) -> ProfilarrClient {
-    let upstream = InMemory::new();
-    upstream.respond(Method::GET, route, response);
-    client_with_key(&upstream, ESCAPABLE_KEY)
-}
-
-fn assert_neither_key_form_appears(error: &Error) {
-    let mut display = error.to_string();
-    let mut source = std::error::Error::source(error);
-    while let Some(cause) = source {
-        display.push_str(": ");
-        display.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    let debug = format!("{error:?}");
-    assert!(display.contains("********"), "{display}");
-    for form in [ESCAPABLE_KEY, ESCAPED_KEY] {
-        assert!(!display.contains(form), "{display}");
-        assert!(!debug.contains(form), "{debug}");
-    }
-}
-
-#[tokio::test]
-async fn escaped_api_key_never_appears_in_a_decode_error() {
-    let client = escapable_key_client(
+    let get = |route, response| upstream.respond(Method::GET, route, response);
+    get(
+        "/api/v1/databases",
+        Canned::status(StatusCode::FORBIDDEN).with_json(&json!({"error": CREDENTIAL_LIKE})),
+    );
+    get(
+        "/api/v1/backups/settings",
+        Canned::status(StatusCode::FOUND).with_header("location", CREDENTIAL_LIKE),
+    );
+    get(
+        "/api/v1/jobs/{id}",
+        Canned::json(&fixture_with("get_job.failed", |job| {
+            job["result"]["error"] = json!(CREDENTIAL_LIKE);
+        })),
+    );
+    get(
         "/api/v1/databases/{id}",
-        Canned::json(&json!({"id": ESCAPABLE_KEY})),
+        Canned::json(&json!({"id": CREDENTIAL_LIKE})),
     );
+    let client = client(&upstream);
 
-    let error = client.databases().get(database_id(7)).await.unwrap_err();
+    let forbidden = client.databases().list().await.unwrap_err();
+    let redirected = client.backups().settings().await.unwrap_err();
+    let failed = client
+        .jobs()
+        .wait(job_id(45), JobWaitOptions::default())
+        .await
+        .unwrap_err();
+    let undecodable = client.databases().get(database_id(7)).await.unwrap_err();
 
-    assert!(matches!(error, Error::Deserialization { .. }), "{error:?}");
-    assert_neither_key_form_appears(&error);
-}
-
-#[tokio::test]
-async fn escaped_api_key_never_appears_in_a_raw_api_error_body() {
-    let client = escapable_key_client(
-        "/api/v1/status",
-        Canned::status(StatusCode::INTERNAL_SERVER_ERROR)
-            .with_json(&json!({"message": {"echo": ESCAPABLE_KEY}})),
+    for error in [&forbidden, &redirected, &failed, &undecodable] {
+        let shown = error.public_message();
+        assert!(shown.contains(CREDENTIAL_LIKE), "{shown}");
+    }
+    assert_forbidden(&forbidden, CREDENTIAL_LIKE);
+    assert!(
+        matches!(&redirected, Error::Redirected { location: Some(text), .. } if text == CREDENTIAL_LIKE),
+        "{redirected:?}"
     );
-
-    let error = client.system().status().await.unwrap_err();
-
-    assert_eq!(
-        error.to_string(),
-        r#"API error (500): {"message":{"echo":"********"}}"#
+    assert!(
+        matches!(&failed, Error::JobFailed { message, .. } if message == CREDENTIAL_LIKE),
+        "{failed:?}"
     );
-    assert_neither_key_form_appears(&error);
+    assert!(
+        matches!(&undecodable, Error::Deserialization { source, .. } if source.to_string().contains(CREDENTIAL_LIKE)),
+        "{undecodable:?}"
+    );
 }
 
 #[tokio::test]

@@ -430,7 +430,10 @@ fn a_404_exits_1_with_one_line() {
     let (code, out, err) = run_json(&["databases", "get", "7"], &InMemory::new());
     assert_exit(code, ExitCode::FAILURE);
     assert_eq!(out, [] as [u8; 0]);
-    assert_eq!(err, "profilarr: database 7 not found (404)\n");
+    assert_eq!(
+        err,
+        "profilarr: database 7 not found (404): no canned response for GET /api/v1/databases/{id}\n"
+    );
 }
 
 #[test]

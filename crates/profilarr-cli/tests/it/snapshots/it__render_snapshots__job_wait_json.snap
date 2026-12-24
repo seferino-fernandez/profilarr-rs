@@ -5,12 +5,12 @@ expression: "snapshot_text(self.name, &stdout)"
 {
   "id": 44,
   "jobType": "pcd.sync",
-  "queueStatus": "success",
+  "status": "success",
   "source": "manual",
   "createdAt": "2026-07-21T12:00:00Z",
   "startedAt": "2026-07-21T12:00:01Z",
   "finishedAt": "2026-07-21T12:00:02Z",
-  "latestRun": {
+  "result": {
     "status": "success",
     "output": "done",
     "durationMs": 1000

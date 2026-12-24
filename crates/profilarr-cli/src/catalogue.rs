@@ -82,10 +82,9 @@ async fn run<O: CliOperation>(
     };
     let operation = O::SPEC.adapters.cli().name;
     match O::report(&args, &output)? {
-        Report::Show => Outcome::shown(client, &output, O::SPEC.view),
+        Report::Show => Outcome::shown(output, O::SPEC.view),
         Report::Failed(message) => {
-            Ok(Outcome::shown(client, &output, O::SPEC.view)?
-                .failing(CliError::check_failed(message)))
+            Ok(Outcome::shown(output, O::SPEC.view)?.failing(CliError::check_failed(message)))
         }
         Report::Receipt(touched) => Ok(Outcome::receipt(receipt(operation, touched))),
         Report::Queued { job_id, wait } => {

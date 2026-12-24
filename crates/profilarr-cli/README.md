@@ -19,7 +19,7 @@ catalogue, as noun-verb groups:
 | Command | Description |
 | --- | --- |
 | `system health` (shortcut `health`) | Show public server health |
-| `system status` (shortcut `status`) | Show aggregate status, including active and scheduled jobs |
+| `system status` (shortcut `status`) | Show aggregate status, including active and queued jobs |
 | `system openapi` | Print the complete served OpenAPI document |
 | `arr-instances list` | List connected Radarr and Sonarr instances |
 | `databases list`, `databases get` | Inspect linked configuration databases |

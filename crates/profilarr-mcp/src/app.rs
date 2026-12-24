@@ -8,8 +8,11 @@ use std::process::ExitCode;
 use clap::{CommandFactory, Parser};
 use clap_complete::CompleteEnv;
 use profilarr_core::ProfilarrClient;
+use tracing::{Level, Metadata};
 use tracing_subscriber::EnvFilter;
-use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::filter::{LevelFilter, filter_fn};
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::commands::{completions, man};
 use crate::config::ServerConfig;
@@ -98,6 +101,8 @@ fn init_logging(
                 "profilarr_core={level},profilarr_mcp={level},rmcp={level}"
             ))
         }))
+        .finish()
+        .with(filter_fn(|metadata| !may_quote_messages(metadata)))
         .try_init()?;
     if invalid {
         // The value is not echoed: a mistyped secret could land in this setting.
@@ -107,6 +112,13 @@ fn init_logging(
         );
     }
     Ok(())
+}
+
+/// Whether an event is one of rmcp's debug or trace events. Some of them quote
+/// whole MCP messages, which can carry a secret such as a personal access
+/// token, so none is logged, not even when `RUST_LOG` asks for them.
+fn may_quote_messages(metadata: &Metadata<'_>) -> bool {
+    *metadata.level() > Level::INFO && metadata.target().starts_with("rmcp")
 }
 
 /// The configured level, or [`DEFAULT_LOG_LEVEL`] and `true` when it is not

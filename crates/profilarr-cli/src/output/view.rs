@@ -1,4 +1,4 @@
-//! Lists and single resources from redacted JSON, in every format.
+//! Lists and single resources from JSON, in every format.
 
 use std::io::{self, Write};
 

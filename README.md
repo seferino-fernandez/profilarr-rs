@@ -98,7 +98,7 @@ CLI with `cargo run -p profilarr-cli -- status`.
 | [`profilarr-mcp`](crates/profilarr-mcp) | MCP server (`profilarr-mcp`) over stdio |
 
 The CLI and the MCP server both depend on the core library, so requests,
-authentication, configuration, redaction and errors live in one place, and on
+authentication, configuration and errors live in one place, and on
 the catalog, so each operation is declared once and exposed by both:
 
 ```text
@@ -146,7 +146,7 @@ async fn run() -> profilarr_core::Result<()> {
     let created = client.backups().create().await?;
     if let Some(job_id) = created.job_id {
         let job = client.jobs().wait(job_id, JobWaitOptions::default()).await?;
-        println!("backup job {job_id} is {}", job.queue_status);
+        println!("backup job {job_id} is {}", job.status);
     }
     Ok(())
 }
@@ -192,8 +192,8 @@ and separates transport failures (`Http`, `Timeout`), authentication
 (`InvalidInput`), job outcomes (`JobFailed`, `JobCancelled`, `JobTimedOut`),
 `Config`, `Io` and `Deserialization`. `Error::is_not_found`,
 `Error::is_timeout` and `Error::outcome_unknown` (the request may have reached
-Profilarr) answer the common questions without matching on variants. Error text
-never contains the API key or other credentials.
+Profilarr) answer the common questions without matching on variants. Text taken
+from a response is passed on as Profilarr sent it.
 
 ## CLI
 
@@ -201,7 +201,7 @@ The `profilarr` binary is organised as noun-verb commands:
 
 | Command | Verbs |
 | --- | --- |
-| `profilarr system` | `health` (public server health), `status` (aggregate status, including active and scheduled jobs), `openapi` (the complete served OpenAPI document) |
+| `profilarr system` | `health` (public server health), `status` (aggregate status, including active and queued jobs), `openapi` (the complete served OpenAPI document) |
 | `profilarr arr-instances` | `list` |
 | `profilarr databases` | `list`, `get`, `create`, `update`, `delete`, `sync` |
 | `profilarr jobs` | `get`, `wait` |
@@ -261,10 +261,10 @@ for every command.
 | `3` | A check reported failure: `health` found Profilarr `unhealthy` (the report is still printed) |
 | `4` | Queued: `databases sync` or `backups create` without `--wait`, or a job wait that timed out while the job is still queued or running |
 
-Errors print as `profilarr: <message>` on stderr, followed by Profilarr's own
-explanation when it gave one and then each further cause on its own indented
-line, never repeating one. They never include URLs, response bodies or
-decoder text.
+Errors print as `profilarr: <message>` on stderr, with everything Profilarr said
+about the failure as it sent it, then each further cause on its own indented
+line, never repeating one. Line breaks in Profilarr's text print as spaces, and
+an error response over 8 KiB is cut there.
 
 ### Shell completions
 
@@ -399,8 +399,10 @@ Both binaries log to stderr, never stdout.
   `NO_COLOR` is unset.
 - **MCP server.** The level is `-v`/`-q` when given, else `[log] level` /
   `PROFILARR_LOG_LEVEL`, else `info`; a configured value that is not a level
-  logs one warning and falls back to `info`. A configuration error prints one
-  `profilarr-mcp: <message>` line and exits with status 1.
+  logs one warning and falls back to `info`. Debug and trace events of the
+  `rmcp` library can quote whole MCP messages, which can carry a token, so they
+  are never logged, whatever the level or `RUST_LOG`. A configuration error
+  prints one `profilarr-mcp: <message>` line and exits with status 1.
 
 `RUST_LOG` overrides both, with the
 [`tracing-subscriber` filter syntax](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html),

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::models::{JobId, JobReport, JobResponse, JobStatus};
+use crate::models::{JobId, JobResponse, JobStatus};
 use crate::requests::jobs as requests;
 use crate::transport::Transport;
 use crate::{Error, Result};
@@ -93,7 +93,7 @@ impl<'a> Jobs<'a> {
         Self { transport }
     }
 
-    /// Fetches one queued or completed job as a [`JobReport`].
+    /// Fetches one queued or completed job.
     ///
     /// `GET /api/v1/jobs/{id}`
     ///
@@ -105,19 +105,18 @@ impl<'a> Jobs<'a> {
     ///
     /// This method is cancel safe. Dropping the future stops the job request
     /// without changing the upstream job.
-    pub async fn get(&self, id: JobId) -> Result<JobReport> {
+    pub async fn get(&self, id: JobId) -> Result<JobResponse> {
         self.transport
             .request(requests::get(id)?)?
             .not_found("job", &id.to_string())
             .send()
             .await?
-            .json::<JobResponse>()
+            .json()
             .await
-            .map(JobReport::from)
     }
 
-    /// Polls until a job succeeds and returns its [`JobReport`], or reaches an
-    /// explicit failure condition.
+    /// Polls until a job succeeds and returns it, or reaches an explicit failure
+    /// condition.
     ///
     /// The timeout covers requests and delays from the start of this call. A
     /// status this client does not recognize counts as still in progress, so
@@ -145,7 +144,7 @@ impl<'a> Jobs<'a> {
     ///
     /// let options = JobWaitOptions::new(Duration::from_secs(2), Duration::from_secs(120))?;
     /// match client.jobs().wait(job_id, options).await {
-    ///     Ok(report) => println!("job {job_id} is {}", report.queue_status),
+    ///     Ok(job) => println!("job {job_id} is {}", job.status),
     ///     Err(Error::JobTimedOut { .. }) => println!("job {job_id} did not finish in time"),
     ///     Err(error) => return Err(error),
     /// }
@@ -165,20 +164,20 @@ impl<'a> Jobs<'a> {
     ///
     /// This method is cancel safe. Dropping the future stops local polling but
     /// does not cancel the upstream job.
-    pub async fn wait(&self, id: JobId, options: JobWaitOptions) -> Result<JobReport> {
+    pub async fn wait(&self, id: JobId, options: JobWaitOptions) -> Result<JobResponse> {
         let poll_loop = async {
             loop {
                 let job = self.get(id).await?;
-                match job.queue_status {
+                match job.status {
                     JobStatus::Success => return Ok(job),
                     JobStatus::Failed => {
                         let message = job
-                            .latest_run
+                            .result
                             .as_ref()
                             .and_then(|result| result.error.as_deref().or(result.output.as_deref()))
                             .map_or_else(
                                 || "Profilarr did not provide failure details".to_string(),
-                                |text| self.transport.redact(text).into_owned(),
+                                str::to_string,
                             );
                         return Err(Error::JobFailed {
                             job_id: id,

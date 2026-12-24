@@ -123,16 +123,7 @@ fn one_line(text: &str) -> String {
 impl From<Error> for CliError {
     fn from(error: Error) -> Self {
         let mut report = Report::new(error.public_message());
-        if let Some(upstream) = upstream_message(&error) {
-            let headline = report.lines.swap_remove(0);
-            let upstream = one_line(upstream);
-            report = if upstream.is_empty() || headline.contains(&upstream) {
-                Report::new(headline)
-            } else {
-                Report::new(format!("{headline}: {upstream}"))
-            };
-        }
-        for cause in safe_causes(&error) {
+        for cause in local_causes(&error) {
             report.push(&cause);
         }
         if let Error::JobTimedOut { job_id, .. } = &error {
@@ -147,22 +138,10 @@ impl From<Error> for CliError {
     }
 }
 
-/// Profilarr's own explanation, already capped and redacted by the client.
-fn upstream_message(error: &Error) -> Option<&str> {
-    if let Error::Api(api) = error {
-        Some(api.message())
-    } else if let Error::Forbidden { message } = error {
-        Some(message)
-    } else {
-        None
-    }
-}
-
-/// The text of each cause below `error` that is safe to print.
+/// The text of each cause below a configuration or local I/O failure.
 ///
-/// Only configuration and local I/O failures qualify: a transport cause
-/// quotes the request URL and a decoding cause quotes the response.
-fn safe_causes(error: &Error) -> Vec<String> {
+/// The headline of any other error already names its cause.
+fn local_causes(error: &Error) -> Vec<String> {
     let mut causes = Vec::new();
     if !matches!(error, Error::Config(_) | Error::Io(_)) {
         return causes;
@@ -182,18 +161,8 @@ impl From<io::Error> for CliError {
 }
 
 impl From<serde_json::Error> for CliError {
-    fn from(_error: serde_json::Error) -> Self {
-        // The serializer's message can quote the value it failed on.
-        Self::runtime("the result could not be serialized for output")
-    }
-}
-
-impl From<profilarr_catalog::Failure> for CliError {
-    fn from(failure: profilarr_catalog::Failure) -> Self {
-        match failure {
-            profilarr_catalog::Failure::Profilarr(error) => error.into(),
-            profilarr_catalog::Failure::Serialize(error) => error.into(),
-        }
+    fn from(error: serde_json::Error) -> Self {
+        Self::runtime(format!("the result could not be serialized: {error}"))
     }
 }
 
@@ -241,27 +210,17 @@ mod tests {
             "timed out waiting 2s for job 9\n  check it with `profilarr jobs get 9`"
         );
         assert!(matches!(
-            CliError::from(Error::Authentication),
+            CliError::from(Error::ApiKeyExpired),
             CliError::Runtime(_)
         ));
     }
 
     #[test]
-    fn a_forbidden_message_already_in_the_headline_is_not_repeated() {
+    fn text_from_profilarr_cannot_start_a_new_line() {
         let error = CliError::from(Error::Forbidden {
-            message: "the API key does not have access to this permission area".to_owned(),
-        });
-        assert_eq!(
-            text(&error),
-            "permission denied (403): the API key does not have access to this permission area"
-        );
-        let upstream = CliError::from(Error::Forbidden {
             message: "no\nread access".to_owned(),
         });
-        assert_eq!(
-            text(&upstream),
-            "permission denied (403): the API key does not have access to this permission area: no read access"
-        );
+        assert_eq!(text(&error), "permission denied (403): no read access");
     }
 
     #[test]

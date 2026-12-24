@@ -9,7 +9,7 @@ expression: response
     "content": [
       {
         "type": "text",
-        "text": "database 7 not found (404)"
+        "text": "database 7 not found (404): no canned response for GET /api/v1/databases/{id}"
       }
     ],
     "isError": true

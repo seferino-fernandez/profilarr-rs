@@ -9,7 +9,6 @@ use std::pin::Pin;
 use profilarr_core::models::{
     AnnouncementId, BackupName, BackupSchedule, ConflictStrategy, DatabaseId, JobId,
 };
-use profilarr_core::redact::Redacted;
 use profilarr_core::testing::{Canned, InMemory, RecordedBody, RecordedRequest, StatusCode};
 use profilarr_core::{Method, ProfilarrClient, SecretString};
 use serde_json::{Value, json};
@@ -20,11 +19,11 @@ use crate::ops::backups::{DownloadParams, UploadParams};
 use crate::ops::databases::{CreateDatabaseParams, DatabaseParams, UpdateDatabaseParams};
 use crate::ops::jobs::{JobParams, WaitParams};
 use crate::ops::{NoParams, announcements, arr, backups, databases, jobs, system};
-use crate::{Failure, Operation, Spec};
+use crate::{Operation, Spec};
 
-/// Runs one operation against a client and returns its redacted output.
+/// Runs one operation against a client and returns its output.
 type Run = Box<dyn FnOnce(ProfilarrClient) -> Pin<Box<dyn Future<Output = Outcome>>>>;
-pub(super) type Outcome = Result<Value, Failure>;
+pub(super) type Outcome = profilarr_core::Result<Value>;
 
 /// One operation's exact request, the response it gets, and how to call it.
 pub(super) struct Row {
@@ -56,7 +55,10 @@ fn row<O: Operation>(
         body: RecordedBody::None,
         response,
         run: Box::new(move |client| {
-            Box::pin(async move { O::handle(&client, params).await.map(Redacted::into_value) })
+            Box::pin(async move {
+                let output = O::call(&client, params).await?;
+                Ok(serde_json::to_value(output).unwrap())
+            })
         }),
     }
 }
@@ -436,7 +438,7 @@ pub(super) fn uncovered(
 }
 
 /// Sends `row`'s operation to an upstream that answers with its response,
-/// and returns the redacted output and every request received.
+/// and returns the output and every request received.
 pub(super) async fn send(row: Row) -> (Outcome, Vec<RecordedRequest>) {
     let upstream = InMemory::new();
     upstream.respond(row.method.clone(), row.route, row.response.clone());

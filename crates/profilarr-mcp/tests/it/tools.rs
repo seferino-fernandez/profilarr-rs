@@ -155,7 +155,7 @@ async fn an_undecodable_create_answer_says_to_list_before_retrying() {
 
     assert_eq!(
         error_text(&result),
-        "failed to decode response from /api/v1/databases; \
+        "failed to decode response from /api/v1/databases: expected ident at line 1 column 2; \
          the request may have reached Profilarr; list before retrying"
     );
 }
@@ -229,7 +229,7 @@ async fn a_setup_redirect_is_a_tool_error() {
 
     assert_eq!(
         error_text(&result),
-        "Profilarr has not finished first-run setup"
+        "Profilarr has not finished first-run setup (redirected to /auth/setup)"
     );
 }
 
@@ -249,12 +249,11 @@ async fn an_openapi_summary_of_a_non_json_document_is_a_tool_error() {
     )
     .await;
 
-    let text = error_text(&result);
-    assert!(
-        text.starts_with("failed to decode response from /api/v1/openapi.json"),
-        "{text}"
+    assert_eq!(
+        error_text(&result),
+        "failed to decode response from /api/v1/openapi.json: expected value at line 1 column 1; \
+         the request may have reached Profilarr; list before retrying"
     );
-    assert!(!text.contains("sentinel"), "{text}");
 }
 
 #[tokio::test]

@@ -1,5 +1,5 @@
-//! A failing tool's text: the public message, Profilarr's own message, and
-//! nothing that could carry a secret or a URL.
+//! A failing tool's text: what failed, with Profilarr's explanation as it sent
+//! it.
 
 use profilarr_core::Method;
 use profilarr_core::testing::InMemory;
@@ -8,23 +8,14 @@ use serde_json::{Value, json};
 
 use crate::common::{call, call_tool, canned, complete, error_text, sent, tools_for, tools_with};
 
-const SENTINEL: &str = "sentinel-secret-2f9c";
-
 #[tokio::test]
-async fn a_rejected_request_shows_the_upstream_message_but_no_secret_or_url() {
+async fn a_rejected_request_shows_all_of_profilarrs_explanation() {
+    let explanation = format!("see http://internal.example/x\n{}", "x".repeat(4096));
     let upstream = InMemory::new();
     upstream.respond(
         Method::PATCH,
         "/api/v1/databases/{id}",
-        canned(
-            422,
-            &json!({
-                "message": "name must be unique",
-                "token": SENTINEL,
-                "detail": format!("see http://internal.example/x?apikey={SENTINEL}"),
-                "url": "http://internal.example/api/v1/databases/7"
-            }),
-        ),
+        canned(422, &json!({"error": explanation})),
     );
 
     let result = call_tool(
@@ -34,15 +25,10 @@ async fn a_rejected_request_shows_the_upstream_message_but_no_secret_or_url() {
     )
     .await;
 
-    let text = error_text(&result);
-    assert!(
-        text.starts_with("Profilarr rejected the request (HTTP 422)"),
-        "{text}"
+    assert_eq!(
+        error_text(&result),
+        format!("Profilarr rejected the request (HTTP 422): {explanation}")
     );
-    assert!(text.contains("name must be unique"), "{text}");
-    assert!(!text.contains(SENTINEL), "{text}");
-    assert!(!text.contains("http://"), "{text}");
-    assert!(!text.contains("internal.example"), "{text}");
 }
 
 #[tokio::test]
@@ -78,8 +64,7 @@ async fn a_forbidden_request_names_the_missing_permission_area() {
 
     assert_eq!(
         error_text(&result),
-        "permission denied (403): the API key does not have access to this permission area: \
-         API key does not have read access to Arr"
+        "permission denied (403): API key does not have read access to Arr"
     );
 }
 
@@ -112,7 +97,7 @@ async fn upstream_404_and_500_are_tool_errors_in_every_family() {
             ),
         ] {
             let expected = if tool == "profilarr_get_job" && status == 404 {
-                "job 7 not found (404)"
+                "job 7 not found (404): upstream unavailable"
             } else {
                 expected
             };
@@ -146,7 +131,10 @@ async fn a_missing_resource_is_a_not_found_tool_error() {
     )
     .await;
 
-    assert_eq!(error_text(&result), "database 7 not found (404)");
+    assert_eq!(
+        error_text(&result),
+        "database 7 not found (404): Database not found"
+    );
 }
 
 #[tokio::test]

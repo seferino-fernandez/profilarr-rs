@@ -194,8 +194,8 @@ impl StdError for HttpError {
 /// Describes a non-success Profilarr response not covered by another
 /// [`Error`](enum@Error) variant.
 ///
-/// Only this crate can build one, so its message has always been through the
-/// response-size cap and API-key redaction.
+/// Only this crate can build one, so its message always respects the
+/// response-size cap.
 ///
 /// ```compile_fail
 /// let error = profilarr_core::ApiError {
@@ -220,12 +220,10 @@ impl ApiError {
         self.status
     }
 
-    /// Returns Profilarr's explanation of the failure, with the API key redacted.
+    /// Returns Profilarr's explanation of the failure, as Profilarr sent it.
     ///
-    /// The text is the first of the response's `message`, `detail`, and
-    /// `error` fields that is present, when it is a string; otherwise the
-    /// response body as lossy UTF-8; or a fixed notice when the body exceeds
-    /// 8192 bytes.
+    /// See [`Error`](enum@Error#profilarrs-explanation) for where the text
+    /// comes from.
     #[must_use]
     pub fn message(&self) -> &str {
         &self.message
@@ -234,11 +232,23 @@ impl ApiError {
 
 impl fmt::Display for ApiError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.message.trim().is_empty() {
-            write!(formatter, "API error ({})", self.status)
-        } else {
-            write!(formatter, "API error ({}): {}", self.status, self.message)
-        }
+        write!(
+            formatter,
+            "API error ({}){}",
+            self.status,
+            explained(&self.message)
+        )
+    }
+}
+
+/// Profilarr's explanation as it follows what failed: `: <message>`, or
+/// nothing when `message` is blank.
+fn explained(message: &str) -> String {
+    let message = message.trim();
+    if message.is_empty() {
+        String::new()
+    } else {
+        format!(": {message}")
     }
 }
 
@@ -421,7 +431,7 @@ impl StdError for ConfigError {
 /// A variant either shows its inner error in its message or returns it from
 /// [`source`](std::error::Error::source), never both, so a chain printer such
 /// as anyhow's `{:#}` prints each cause once. [`Error::public_message`] gives
-/// text that is safe to show to a user or an agent.
+/// the text to show to a user or an agent.
 ///
 /// # Shared request errors
 ///
@@ -450,8 +460,15 @@ impl StdError for ConfigError {
 ///
 /// Callers that mutate should check [`Error::outcome_unknown`] before retrying.
 ///
-/// The configured API key is redacted from every message taken from a
-/// response.
+/// # Profilarr's explanation
+///
+/// An error for an unsuccessful status carries Profilarr's explanation as
+/// Profilarr sent it. When the response holds a single `message`, `detail` or
+/// `error` string, the explanation is its text; otherwise it is the whole
+/// response body as lossy UTF-8. A body over 8192 bytes is cut there, and the
+/// text says so.
+///
+/// # Other failures
 ///
 /// Configuration loading and client construction return [`Error::Config`]
 /// with a structured [`ConfigError`]; file diagnostics name the affected path.
@@ -475,7 +492,7 @@ impl StdError for ConfigError {
 /// match client.databases().get(id).await {
 ///     Ok(database) => println!("database {id} is {}", database.name),
 ///     Err(error) if error.is_not_found() => println!("no database {id} is linked"),
-///     Err(Error::Authentication | Error::ApiKeyExpired) => println!("check the API key"),
+///     Err(Error::Authentication { .. } | Error::ApiKeyExpired) => println!("check the API key"),
 ///     Err(error) => return Err(error),
 /// }
 /// # Ok(())
@@ -506,8 +523,7 @@ pub enum Error {
     Redirected {
         /// HTTP redirect status code.
         status: u16,
-        /// Redirect target from the `Location` header, if present, with the
-        /// API key redacted.
+        /// Redirect target from the `Location` header, if present.
         location: Option<String>,
     },
 
@@ -521,15 +537,20 @@ pub enum Error {
     SetupIncomplete {
         /// HTTP redirect status code.
         status: u16,
-        /// Redirect target from the `Location` header, if present, with the
-        /// API key redacted.
+        /// Redirect target from the `Location` header, if present.
         location: Option<String>,
     },
 
     /// Reports that Profilarr rejected the configured API key with HTTP 401
     /// for any reason other than the key having expired.
-    #[error("authentication failed (401): check your Profilarr API key")]
-    Authentication,
+    #[error(
+        "authentication failed (401){}; check your Profilarr API key",
+        explained(message)
+    )]
+    Authentication {
+        /// Profilarr's explanation, empty when it gave none.
+        message: String,
+    },
 
     /// Reports an HTTP 401 response stating that the configured API key has
     /// expired.
@@ -540,20 +561,21 @@ pub enum Error {
     /// key lacks access to the requested permission area.
     #[error("permission denied (403): {message}")]
     Forbidden {
-        /// Profilarr's redacted `error` text, or a fixed fallback when the
-        /// response body does not carry one.
+        /// Profilarr's explanation, or a fixed fallback when it gave none.
         message: String,
     },
 
     /// Reports an HTTP 404 response to an operation that addresses one
     /// resource by its identifier.
-    #[error("{kind} {id} not found (404)")]
+    #[error("{kind} {id} not found (404){}", explained(message))]
     NotFound {
         /// Kind of resource, such as `database`, `job`, `backup` or
         /// `announcement`.
         kind: &'static str,
         /// Identifier the operation was called with.
         id: String,
+        /// Profilarr's explanation, empty when it gave none.
+        message: String,
     },
 
     /// Reports a non-success Profilarr response not covered by another variant.
@@ -566,10 +588,12 @@ pub enum Error {
     /// HTTP-date, which gives the time left until that date, or zero when it
     /// has passed. A missing header or any other value falls back to the
     /// default delay of 60 seconds.
-    #[error("rate limited (429); retry after {} s", retry_after.as_secs())]
+    #[error("rate limited (429){}; retry after {} s", explained(message), retry_after.as_secs())]
     RateLimited {
         /// Delay before retrying.
         retry_after: Duration,
+        /// Profilarr's explanation, empty when it gave none.
+        message: String,
     },
 
     /// Reports an input value rejected before sending an API request.
@@ -586,7 +610,7 @@ pub enum Error {
     Deserialization {
         /// Route template being decoded, such as `/api/v1/databases/{id}`.
         endpoint: &'static str,
-        /// JSON decoding failure, with the API key redacted.
+        /// JSON decoding failure, which can quote the value it failed on.
         source: serde_json::Error,
     },
 
@@ -651,7 +675,7 @@ impl Error {
     ///
     /// let error = Error::Timeout { kind: TimeoutKind::Transfer };
     /// assert!(error.outcome_unknown());
-    /// assert!(!Error::Authentication.outcome_unknown());
+    /// assert!(!Error::ApiKeyExpired.outcome_unknown());
     /// ```
     #[must_use]
     pub const fn outcome_unknown(&self) -> bool {
@@ -660,7 +684,7 @@ impl Error {
             Self::Http(error) => error.outcome_unknown(),
             Self::Redirected { .. }
             | Self::SetupIncomplete { .. }
-            | Self::Authentication
+            | Self::Authentication { .. }
             | Self::ApiKeyExpired
             | Self::Forbidden { .. }
             | Self::NotFound { .. }
@@ -684,9 +708,13 @@ impl Error {
     /// ```
     /// use profilarr_core::Error;
     ///
-    /// let error = Error::NotFound { kind: "database", id: "7".to_string() };
+    /// let error = Error::NotFound {
+    ///     kind: "database",
+    ///     id: "7".to_string(),
+    ///     message: "Database not found".to_string(),
+    /// };
     /// assert!(error.is_not_found());
-    /// assert!(!Error::Authentication.is_not_found());
+    /// assert!(!Error::ApiKeyExpired.is_not_found());
     /// ```
     #[must_use]
     pub const fn is_not_found(&self) -> bool {
@@ -702,20 +730,21 @@ impl Error {
     ///
     /// let error = Error::Timeout { kind: TimeoutKind::Transfer };
     /// assert!(error.is_timeout());
-    /// assert!(!Error::Authentication.is_timeout());
+    /// assert!(!Error::ApiKeyExpired.is_timeout());
     /// ```
     #[must_use]
     pub const fn is_timeout(&self) -> bool {
         matches!(self, Self::Timeout { .. })
     }
 
-    /// Returns one line that is safe to show to a CLI user or an MCP client.
+    /// Returns the text to show to a CLI user or an MCP client.
     ///
-    /// The line keeps the kind of cause (connection refused, DNS, TLS,
-    /// timeout, 401, 403, 404, 429, setup incomplete) and never contains a
-    /// URL, a `Location` value, a response body, or decoder text. For
-    /// [`Error::Api`] it names only the status; a front end that wants
-    /// Profilarr's own message appends [`ApiError::message`] itself.
+    /// It says what failed and adds everything Profilarr said about it, as
+    /// Profilarr sent it: its explanation, a redirect target, a job's failure
+    /// or the value that could not be decoded. That text can span lines.
+    ///
+    /// A transport failure is named by its kind, such as `connection refused`,
+    /// without the request URL.
     ///
     /// # Examples
     ///
@@ -726,7 +755,7 @@ impl Error {
     ///     status: 302,
     ///     location: Some("https://sso.example/login".to_string()),
     /// };
-    /// assert!(!error.public_message().contains("sso.example"));
+    /// assert!(error.public_message().contains("https://sso.example/login"));
     /// ```
     #[must_use]
     pub fn public_message(&self) -> Cow<'_, str> {
@@ -735,29 +764,26 @@ impl Error {
                 "Profilarr request failed: {}",
                 error.cause.describe()
             )),
-            Self::Redirected { status, .. } => Cow::Owned(format!(
-                "Profilarr redirected the request (HTTP {status}); {REDIRECT_HINT}"
-            )),
-            Self::SetupIncomplete { .. } => {
-                Cow::Borrowed("Profilarr has not finished first-run setup")
-            }
-            Self::Forbidden { .. } => Cow::Borrowed(
-                "permission denied (403): the API key does not have access to this permission area",
-            ),
             Self::Api(error) => Cow::Owned(format!(
-                "Profilarr rejected the request (HTTP {})",
-                error.status
+                "Profilarr rejected the request (HTTP {}){}",
+                error.status,
+                explained(&error.message)
             )),
+            Self::Deserialization { source, .. } => Cow::Owned(format!("{self}: {source}")),
             Self::Config(error) => config_public_message(error),
             Self::Io(error) => Cow::Owned(format!("I/O error: {}", error.kind())),
-            Self::JobFailed { job_id, .. } => Cow::Owned(format!("job {job_id} failed")),
-            Self::Timeout { .. }
-            | Self::Authentication
-            | Self::ApiKeyExpired
+            // These already show what Profilarr sent.
+            Self::Redirected { .. }
+            | Self::SetupIncomplete { .. }
+            | Self::Authentication { .. }
+            | Self::Forbidden { .. }
             | Self::NotFound { .. }
             | Self::RateLimited { .. }
+            | Self::JobFailed { .. }
+            // These carry nothing from Profilarr.
+            | Self::Timeout { .. }
+            | Self::ApiKeyExpired
             | Self::InvalidInput { .. }
-            | Self::Deserialization { .. }
             | Self::MissingApiKey
             | Self::JobCancelled { .. }
             | Self::JobTimedOut { .. } => Cow::Owned(self.to_string()),
@@ -800,7 +826,7 @@ mod tests {
             Error::Timeout { .. } => "Timeout",
             Error::Redirected { .. } => "Redirected",
             Error::SetupIncomplete { .. } => "SetupIncomplete",
-            Error::Authentication => "Authentication",
+            Error::Authentication { .. } => "Authentication",
             Error::ApiKeyExpired => "ApiKeyExpired",
             Error::Forbidden { .. } => "Forbidden",
             Error::NotFound { .. } => "NotFound",
@@ -829,10 +855,10 @@ mod tests {
         JobId::try_from(45).unwrap()
     }
 
-    /// Builds one error per variant, each carrying the secret URL and body
-    /// text wherever the variant can hold them.
+    /// Builds one error per variant, each carrying the URL and body text
+    /// wherever the variant can hold them.
     async fn every_variant() -> Vec<Error> {
-        let leaky = format!("{BODY} {SECRET_URL}");
+        let sent = format!("{BODY} {SECRET_URL}");
         vec![
             Error::Http(HttpError::new(transport_error(SECRET_URL).await)),
             Error::Timeout {
@@ -846,18 +872,22 @@ mod tests {
                 status: 303,
                 location: Some(SECRET_URL.to_string()),
             },
-            Error::Authentication,
+            Error::Authentication {
+                message: sent.clone(),
+            },
             Error::ApiKeyExpired,
             Error::Forbidden {
-                message: leaky.clone(),
+                message: sent.clone(),
             },
             Error::NotFound {
                 kind: "database",
                 id: "7".to_string(),
+                message: sent.clone(),
             },
-            Error::Api(ApiError::new(500, leaky.clone())),
+            Error::Api(ApiError::new(500, sent.clone())),
             Error::RateLimited {
                 retry_after: Duration::from_secs(17),
+                message: sent.clone(),
             },
             Error::InvalidInput {
                 field: "name",
@@ -870,16 +900,16 @@ mod tests {
             Error::Config(ConfigError::SecretFile {
                 var: "PROFILARR_API_KEY_FILE",
                 path: "/run/secrets/key".into(),
-                source: std::io::Error::new(std::io::ErrorKind::NotFound, leaky.clone()),
+                source: std::io::Error::new(std::io::ErrorKind::NotFound, sent.clone()),
             }),
             Error::Io(std::io::Error::new(
                 std::io::ErrorKind::BrokenPipe,
-                leaky.clone(),
+                sent.clone(),
             )),
             Error::MissingApiKey,
             Error::JobFailed {
                 job_id: job_id(),
-                message: leaky,
+                message: sent,
             },
             Error::JobCancelled { job_id: job_id() },
             Error::JobTimedOut {
@@ -918,22 +948,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn public_message_hides_urls_locations_and_bodies() {
-        for error in every_variant().await {
-            let message = error.public_message();
-            for forbidden in ["http://", "https://", "user-secret", "apikey", BODY] {
-                assert!(
-                    !message.contains(forbidden),
-                    "{} public message {message:?} contains {forbidden:?}",
-                    variant_name(&error)
-                );
-            }
-            assert!(!message.contains('\n'), "{message:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn public_message_keeps_the_cause_kind() {
+    async fn public_message_says_what_failed_and_what_profilarr_sent() {
         let expected = [
             ("Http", "Profilarr request failed: DNS lookup failed"),
             (
@@ -942,16 +957,19 @@ mod tests {
             ),
             (
                 "Redirected",
-                "Profilarr redirected the request (HTTP 302); check the base URL and any reverse \
-                 proxy or authentication gateway in front of Profilarr",
+                "Profilarr redirected the request to \
+                 http://user-secret.invalid/api/v1/x?apikey=abc (HTTP 302); check the base URL and \
+                 any reverse proxy or authentication gateway in front of Profilarr",
             ),
             (
                 "SetupIncomplete",
-                "Profilarr has not finished first-run setup",
+                "Profilarr has not finished first-run setup (redirected to \
+                 http://user-secret.invalid/api/v1/x?apikey=abc)",
             ),
             (
                 "Authentication",
-                "authentication failed (401): check your Profilarr API key",
+                "authentication failed (401): sentinel-body-text \
+                 http://user-secret.invalid/api/v1/x?apikey=abc; check your Profilarr API key",
             ),
             (
                 "ApiKeyExpired",
@@ -959,16 +977,29 @@ mod tests {
             ),
             (
                 "Forbidden",
-                "permission denied (403): the API key does not have access to this permission \
-                 area",
+                "permission denied (403): sentinel-body-text \
+                 http://user-secret.invalid/api/v1/x?apikey=abc",
             ),
-            ("NotFound", "database 7 not found (404)"),
-            ("Api", "Profilarr rejected the request (HTTP 500)"),
-            ("RateLimited", "rate limited (429); retry after 17 s"),
+            (
+                "NotFound",
+                "database 7 not found (404): sentinel-body-text \
+                 http://user-secret.invalid/api/v1/x?apikey=abc",
+            ),
+            (
+                "Api",
+                "Profilarr rejected the request (HTTP 500): sentinel-body-text \
+                 http://user-secret.invalid/api/v1/x?apikey=abc",
+            ),
+            (
+                "RateLimited",
+                "rate limited (429): sentinel-body-text \
+                 http://user-secret.invalid/api/v1/x?apikey=abc; retry after 17 s",
+            ),
             ("InvalidInput", "invalid name: must not be empty"),
             (
                 "Deserialization",
-                "failed to decode response from /api/v1/databases/{id}",
+                "failed to decode response from /api/v1/databases/{id}: invalid type: string \
+                 \"sentinel-body-text\", expected u32 at line 1 column 20",
             ),
             (
                 "Config",
@@ -981,7 +1012,10 @@ mod tests {
                 "no API key configured; set PROFILARR_API_KEY, PROFILARR_API_KEY_FILE, \
                  --api-key, or api_key in config.toml",
             ),
-            ("JobFailed", "job 45 failed"),
+            (
+                "JobFailed",
+                "job 45 failed: sentinel-body-text http://user-secret.invalid/api/v1/x?apikey=abc",
+            ),
             ("JobCancelled", "job 45 was cancelled"),
             ("JobTimedOut", "timed out waiting 5s for job 45"),
         ];
@@ -1107,8 +1141,9 @@ mod tests {
             Error::NotFound {
                 kind: "job",
                 id: "1".to_string(),
+                message: String::new(),
             },
-            Error::Authentication,
+            Error::ApiKeyExpired,
             Error::InvalidInput {
                 field: "name",
                 message: String::new(),
@@ -1141,7 +1176,7 @@ mod tests {
         for kind in [TimeoutKind::Request, TimeoutKind::Transfer] {
             assert!(Error::Timeout { kind }.is_timeout());
         }
-        assert!(!Error::Authentication.is_timeout());
+        assert!(!Error::ApiKeyExpired.is_timeout());
         assert!(
             !Error::JobTimedOut {
                 job_id: job_id(),
@@ -1236,11 +1271,36 @@ mod tests {
     }
 
     #[test]
-    fn empty_api_error_avoids_trailing_colon() {
-        assert_eq!(
-            Error::Api(ApiError::new(500, " ".to_string())).to_string(),
-            "API error (500)"
-        );
+    fn a_blank_explanation_leaves_only_what_failed() {
+        for (error, text) in [
+            (
+                Error::Api(ApiError::new(500, " ".to_string())),
+                "API error (500)",
+            ),
+            (
+                Error::Authentication {
+                    message: String::new(),
+                },
+                "authentication failed (401); check your Profilarr API key",
+            ),
+            (
+                Error::NotFound {
+                    kind: "job",
+                    id: "1".to_string(),
+                    message: String::new(),
+                },
+                "job 1 not found (404)",
+            ),
+            (
+                Error::RateLimited {
+                    retry_after: Duration::from_secs(17),
+                    message: String::new(),
+                },
+                "rate limited (429); retry after 17 s",
+            ),
+        ] {
+            assert_eq!(error.to_string(), text);
+        }
     }
 
     #[test]
@@ -1248,12 +1308,13 @@ mod tests {
         assert!(
             Error::NotFound {
                 kind: "backup",
-                id: "b.tar.gz".to_string()
+                id: "b.tar.gz".to_string(),
+                message: String::new(),
             }
             .is_not_found()
         );
         assert!(!Error::Api(ApiError::new(400, String::new())).is_not_found());
-        assert!(!Error::Authentication.is_not_found());
+        assert!(!Error::ApiKeyExpired.is_not_found());
     }
 
     /// One value of every [`ConfigError`] variant, each carrying `BODY` wherever

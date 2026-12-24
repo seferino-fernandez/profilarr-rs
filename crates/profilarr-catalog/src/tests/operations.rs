@@ -54,10 +54,13 @@ async fn database_delete_reports_the_unlinked_id() {
         Canned::status(StatusCode::NO_CONTENT),
     );
     let id = 7.try_into().unwrap();
-    let output = Delete::handle(&client(&upstream), DatabaseParams { id })
+    let output = Delete::call(&client(&upstream), DatabaseParams { id })
         .await
         .unwrap();
-    assert_eq!(output.as_value(), &json!({"id": 7, "deleted": true}));
+    assert_eq!(
+        serde_json::to_value(output).unwrap(),
+        json!({"id": 7, "deleted": true})
+    );
 }
 
 #[test]

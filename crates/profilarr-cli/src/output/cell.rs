@@ -1,4 +1,4 @@
-//! The text of one table or CSV cell, taken from redacted JSON.
+//! The text of one table or CSV cell, taken from JSON.
 
 use serde_json::Value;
 

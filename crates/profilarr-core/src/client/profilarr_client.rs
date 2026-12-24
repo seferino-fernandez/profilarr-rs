@@ -1,6 +1,5 @@
 //! Defines the client that owns the HTTP transport and hands out workflow handles.
 
-use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::{
@@ -186,36 +185,6 @@ impl ProfilarrClient {
     #[must_use]
     pub const fn backups(&self) -> Backups<'_> {
         Backups::new(&self.transport)
-    }
-
-    /// Masks the configured API key, in its literal, JSON-escaped,
-    /// `Debug`-escaped and URL-encoded forms, and every credential
-    /// [`crate::redact::redact_text`] finds, in `text`.
-    ///
-    /// Use it for text shown to a user or a model, such as a job's output;
-    /// [`crate::redact::Redacted::with_client`] does
-    /// the same for structured data.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use profilarr_core::{ProfilarrClient, SecretString};
-    ///
-    /// # fn main() -> Result<(), profilarr_core::Error> {
-    /// let client = ProfilarrClient::builder()
-    ///     .api_key(SecretString::from("profilarr-api-key"))
-    ///     .build()?;
-    ///
-    /// assert_eq!(
-    ///     client.redact_text("sent profilarr-api-key with Authorization: Bearer abc"),
-    ///     "sent ******** with Authorization: Bearer ********"
-    /// );
-    /// # Ok(())
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn redact_text<'a>(&self, text: &'a str) -> Cow<'a, str> {
-        self.transport.redact(text)
     }
 
     /// Returns bulletin-announcement workflows.

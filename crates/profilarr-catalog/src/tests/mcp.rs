@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::mcp::McpOperation;
 use crate::ops::{NoParams, system};
-use crate::{Failure, Operation, Visitor, visit};
+use crate::{Operation, Visitor, visit};
 
 #[test]
 fn the_mcp_walk_visits_exactly_the_operations_with_an_mcp_face() {
@@ -50,7 +50,10 @@ async fn a_list_tool_wraps_its_items_with_their_count() {
             .await
             .unwrap();
 
-    assert_eq!(result.as_value(), &json!({"items": [], "count": 0}));
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        json!({"items": [], "count": 0})
+    );
 }
 
 #[tokio::test]
@@ -79,8 +82,8 @@ async fn the_openapi_tool_returns_a_summary_and_rejects_a_document_without_info(
         .unwrap_err();
 
     assert_eq!(
-        summary.as_value(),
-        &json!({
+        serde_json::to_value(summary).unwrap(),
+        json!({
             "title": "Profilarr",
             "version": "2.0.0",
             "path_count": 1,
@@ -90,10 +93,10 @@ async fn the_openapi_tool_returns_a_summary_and_rejects_a_document_without_info(
     assert!(
         matches!(
             failure,
-            Failure::Profilarr(Error::Deserialization {
+            Error::Deserialization {
                 endpoint: "/api/v1/openapi.json",
                 ..
-            })
+            }
         ),
         "{failure:?}"
     );

@@ -16,8 +16,8 @@ use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockBuilder, MockServer, ResponseTemplate};
 
 use crate::common::{
-    FORBIDDEN_FALLBACK, announcement_id, assert_forbidden, at, backup_name, database_id, fixture,
-    fixture_with, job_id, upload_name,
+    announcement_id, assert_forbidden, at, backup_name, database_id, fixture, fixture_with, job_id,
+    upload_name,
 };
 
 /// A mock Profilarr server and the configuration that points a client at it.
@@ -552,9 +552,21 @@ async fn backup_upload_sends_the_server_origin_without_the_base_path() {
 }
 
 #[tokio::test]
-async fn failed_error_body_reads_keep_the_401_and_403_mapping() {
-    for (status_line, expected_forbidden) in [("401 Unauthorized", false), ("403 Forbidden", true)]
-    {
+async fn failed_error_body_reads_keep_what_the_status_says() {
+    for (status_line, expected) in [
+        (
+            "401 Unauthorized",
+            "authentication failed (401); check your Profilarr API key",
+        ),
+        (
+            "403 Forbidden",
+            "permission denied (403): the API key does not have access to this permission area",
+        ),
+        (
+            "429 Too Many Requests",
+            "rate limited (429); retry after 60 s",
+        ),
+    ] {
         let base_url = stalled_body_server(status_line, *b"{\"").await;
         let client = {
             let mut config = Upstream::start().await.config();
@@ -566,11 +578,7 @@ async fn failed_error_body_reads_keep_the_401_and_403_mapping() {
 
         let error = client.system().status().await.unwrap_err();
 
-        if expected_forbidden {
-            assert_forbidden(&error, FORBIDDEN_FALLBACK);
-        } else {
-            assert!(matches!(error, Error::Authentication), "got {error:?}");
-        }
+        assert_eq!(error.to_string(), expected);
     }
 }
 
@@ -1088,10 +1096,11 @@ async fn forbidden_body_at_the_size_limit_keeps_its_message() {
 }
 
 #[tokio::test]
-async fn forbidden_body_over_the_size_limit_falls_back() {
+async fn forbidden_body_over_the_size_limit_is_cut_and_says_so() {
     let (body, _message) = padded_error_body(8_193);
 
-    let error = forbidden_error(body).await;
+    let error = forbidden_error(body.clone()).await;
 
-    assert_forbidden(&error, FORBIDDEN_FALLBACK);
+    let kept = body.strip_suffix('}').unwrap();
+    assert_forbidden(&error, &format!("{kept}… (cut at 8192 bytes)"));
 }
