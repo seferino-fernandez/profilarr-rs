@@ -15,11 +15,10 @@ zero-sized type implementing `Operation`, whose `Spec` carries:
   optional top-level shortcut, display order) and, unless the operation is
   CLI-only with a stated reason, the MCP face (`mcp` feature: tool name,
   title, description);
-- its default table and CSV `View` of the redacted output.
+- its default table and CSV `View` of the output.
 
 Each operation also has typed `Params`, an `Output`, and an async `call` that
-runs it against a `ProfilarrClient`. `handle` runs `call` and redacts the
-output once into `Redacted<Output>`, the only form an adapter shows.
+runs it against a `ProfilarrClient`.
 
 `visit` walks every operation in one ordered list, so both adapters and the
 tests see the same set.
@@ -61,10 +60,10 @@ the open-world operations.
 - `mcp`: each operation's `McpFace`, `schemars::JsonSchema` on the
   parameter types of every MCP tool, and the `mcp` module: `McpOperation`,
   which splits a tool's arguments into the operation's parameters and the
-  shape of its result, shapes the output into the tool result (`Items<T>` for
-  a list, `Shaped<C, F>` for a model's `Compact` view or, with `verbose`, the
-  full model, `OpenApiSummary` for the OpenAPI document) and redacts it once
-  in `handle_tool`. `visit` calls `Visitor::mcp` for every operation that is an
+  shape of its result, and in `handle_tool` shapes the output into the tool
+  result (`Items<T>` for a list, `Shaped<C, F>` for a model's `Compact` view
+  or, with `verbose`, the full model, `OpenApiSummary` for the OpenAPI
+  document). `visit` calls `Visitor::mcp` for every operation that is an
   MCP tool.
 
 ## Adding an operation

@@ -1,7 +1,6 @@
-//! The text of a failed tool call: safe to show to an agent, and pointing at
-//! its next step when there is a clear one.
+//! The text of a failed tool call: written for an agent, and pointing at its
+//! next step when there is a clear one.
 
-use profilarr_catalog::Failure;
 use profilarr_core::Error;
 use rmcp::model::{CallToolResult, ContentBlock};
 
@@ -11,14 +10,6 @@ const UPSTREAM_MESSAGE_LIMIT: usize = 512;
 /// A failed tool call carrying `message` as its one text block.
 pub(super) fn tool_error(message: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(message)])
-}
-
-/// The tool error of an operation that produced no output.
-pub(super) fn failure_result(failure: &Failure) -> CallToolResult {
-    tool_error(match failure {
-        Failure::Profilarr(error) => error_text(error),
-        Failure::Serialize(_) => "failed to serialize the tool result".to_string(),
-    })
 }
 
 /// [`Error::public_message`], then Profilarr's own message for a rejected or

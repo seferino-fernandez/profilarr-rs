@@ -30,7 +30,6 @@ pub mod env;
 pub mod error;
 pub mod models;
 pub mod prelude;
-pub mod redact;
 mod requests;
 #[cfg(feature = "test-util")]
 pub mod testing;

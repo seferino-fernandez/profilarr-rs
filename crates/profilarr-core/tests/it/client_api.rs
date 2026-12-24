@@ -222,7 +222,7 @@ async fn raw_request_maps_unsuccessful_statuses() {
         panic!("{error:?}");
     };
     assert_eq!(api.status(), 500);
-    assert_eq!(api.message(), "******** boom");
+    assert_eq!(api.message(), "test-key boom");
     assert!(matches!(empty, Error::Api(_)), "{empty:?}");
 }
 

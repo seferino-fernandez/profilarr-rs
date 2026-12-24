@@ -19,7 +19,7 @@ pub struct Spec {
     pub policy: Policy,
     /// Which adapters expose the operation, and as what.
     pub adapters: Adapters,
-    /// How a table or CSV shows the operation's redacted output.
+    /// How a table or CSV shows the operation's output.
     pub view: View,
 }
 

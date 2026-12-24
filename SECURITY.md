@@ -30,5 +30,6 @@ MCP client run a destructive tool that read-only mode or confirmation should
 have blocked, or send requests somewhere other than the configured Profilarr
 server.
 
-Vulnerabilities in Profilarr itself belong to the
-[Profilarr project](https://github.com/Dictionarry-Hub/profilarr).
+What Profilarr sends is passed on unchanged, in output and in errors, so a
+secret that Profilarr itself returns is a vulnerability in Profilarr. Those
+belong to the [Profilarr project](https://github.com/Dictionarry-Hub/profilarr).

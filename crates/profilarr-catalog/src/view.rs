@@ -1,6 +1,6 @@
-//! How the CLI shows an operation's redacted output as a table or CSV.
+//! How the CLI shows an operation's output as a table or CSV.
 //!
-//! A view is data, not a renderer, and only ever describes the redacted
+//! A view is data, not a renderer, and only ever describes the output's
 //! JSON, never the typed result.
 
 /// The default table and CSV presentation of an operation's output.

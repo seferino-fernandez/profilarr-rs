@@ -4,12 +4,11 @@
 use std::future::Future;
 
 use profilarr_core::ProfilarrClient;
-use profilarr_core::redact::Redacted;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Failure, Operation};
+use crate::Operation;
 
 /// An operation the `profilarr-mcp` server exposes as a tool.
 pub trait McpOperation: Operation {
@@ -33,24 +32,19 @@ pub trait McpOperation: Operation {
     /// lacks what the result needs.
     fn result(output: Self::Output, shape: Self::Shape) -> profilarr_core::Result<Self::Result>;
 
-    /// Runs the tool and redacts its shaped result once, with the client's
-    /// API key among the secrets masked.
+    /// Runs the tool and shapes its result.
     ///
     /// # Errors
     ///
-    /// Returns [`Failure::Profilarr`] when the call or shaping fails and
-    /// [`Failure::Serialize`] when the result cannot be serialized.
+    /// Returns the error of [`Operation::call`] or [`McpOperation::result`].
     fn handle_tool(
         client: &ProfilarrClient,
         args: Self::Args,
-    ) -> impl Future<Output = Result<Redacted<Self::Result>, Failure>> + Send {
+    ) -> impl Future<Output = profilarr_core::Result<Self::Result>> + Send {
         let (params, shape) = Self::params(args);
         async move {
             let output = Self::call(client, params).await?;
-            Ok(Redacted::with_client(
-                &Self::result(output, shape)?,
-                client,
-            )?)
+            Self::result(output, shape)
         }
     }
 }

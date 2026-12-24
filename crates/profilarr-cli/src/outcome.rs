@@ -5,8 +5,6 @@ use std::process::ExitCode;
 
 use anstream::{AutoStream, ColorChoice};
 use profilarr_catalog::{Column, View};
-use profilarr_core::ProfilarrClient;
-use profilarr_core::redact::Redacted;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -23,28 +21,24 @@ pub(crate) struct Outcome {
 }
 
 enum Body {
-    List(Redacted<Value>, &'static [Column]),
-    Detail(Redacted<Value>, &'static [Column]),
-    Document(Redacted<Value>),
+    List(Value, &'static [Column]),
+    Detail(Value, &'static [Column]),
+    Document(Value),
     Receipt(Receipt),
     Bytes(Vec<u8>),
     Empty,
 }
 
 impl Outcome {
-    /// The redacted `value` in `view`: a list when it is an array, otherwise
-    /// one resource, shown as a card in tables and one row in CSV; a
-    /// document view shows an OpenAPI document's operations.
-    pub(crate) fn shown(
-        client: &ProfilarrClient,
-        value: &impl Serialize,
-        view: View,
-    ) -> Result<Self, CliError> {
-        let redacted = Redacted::with_client(value, client)?.erase();
+    /// `output` in `view`: a list when it is an array, otherwise one
+    /// resource, shown as a card in tables and one row in CSV; a document
+    /// view shows an OpenAPI document's operations.
+    pub(crate) fn shown(output: impl Serialize, view: View) -> Result<Self, CliError> {
+        let value = serde_json::to_value(output)?;
         let body = match view {
-            View::Document => Body::Document(redacted),
-            View::Table(columns) if redacted.as_value().is_array() => Body::List(redacted, columns),
-            View::Table(columns) => Body::Detail(redacted, columns),
+            View::Document => Body::Document(value),
+            View::Table(columns) if value.is_array() => Body::List(value, columns),
+            View::Table(columns) => Body::Detail(value, columns),
         };
         Ok(Self::from_body(body))
     }
@@ -98,25 +92,20 @@ impl Outcome {
 
     fn render(&self, out: &mut dyn Write, format: OutputFormat, look: Look) -> std::io::Result<()> {
         match &self.body {
-            Body::List(value, columns) => write_list(out, value.as_value(), columns, format, look),
-            Body::Detail(value, columns) => {
-                write_detail(out, value.as_value(), columns, format, look)
-            }
+            Body::List(value, columns) => write_list(out, value, columns, format, look),
+            Body::Detail(value, columns) => write_detail(out, value, columns, format, look),
             Body::Document(document) => match format {
                 OutputFormat::Json => write_json(out, document),
                 OutputFormat::Csv => {
                     write_record(out, OPERATION_HEADERS)?;
-                    for row in operations(document.as_value()) {
+                    for row in operations(document) {
                         write_record(out, row.iter().map(String::as_str))?;
                     }
                     Ok(())
                 }
-                OutputFormat::Table => write_table(
-                    out,
-                    &OPERATION_HEADERS,
-                    operations(document.as_value()),
-                    look,
-                ),
+                OutputFormat::Table => {
+                    write_table(out, &OPERATION_HEADERS, operations(document), look)
+                }
             },
             Body::Receipt(receipt) => receipt.write(out, format, look),
             Body::Bytes(bytes) => out.write_all(bytes),

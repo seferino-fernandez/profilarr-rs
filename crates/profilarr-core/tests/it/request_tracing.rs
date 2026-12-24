@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, Once};
 use profilarr_core::models::{DatabaseId, UpdateDatabaseInput};
 use profilarr_core::testing::{Canned, InMemory, StatusCode};
 use profilarr_core::{Method, ProfilarrClient, SecretString};
+use serde_json::json;
 use tokio::net::TcpSocket;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::fmt::format::FmtSpan;
@@ -95,12 +96,15 @@ async fn traced_update(client: &ProfilarrClient) -> String {
     captured.text()
 }
 
-fn assert_no_request_data(output: &str) {
+/// Asserts that neither what a request carries nor what its response says is
+/// in `output`.
+fn assert_no_message_data(output: &str) {
     for leaked in [
         "test-key",
         "ghp_sentinel",
         "body-sentinel",
         "query-sentinel",
+        "response-sentinel",
         "/databases/7",
     ] {
         assert!(!output.contains(leaked), "{leaked} in {output}");
@@ -113,7 +117,8 @@ async fn a_response_records_one_span_and_one_event_with_status_and_elapsed_time(
     upstream.respond(
         Method::PATCH,
         "/api/v1/databases/{id}",
-        Canned::status(StatusCode::NOT_FOUND),
+        Canned::status(StatusCode::BAD_REQUEST)
+            .with_json(&json!({"message": "response-sentinel rejected test-key"})),
     );
     let client = ProfilarrClient::builder()
         .base_url(
@@ -133,9 +138,9 @@ async fn a_response_records_one_span_and_one_event_with_status_and_elapsed_time(
     assert_eq!(output.lines().count(), 2, "{output}");
     let event = output.lines().nth(1).unwrap();
     assert!(event.contains(span), "{output}");
-    assert!(event.contains("status=404"), "{output}");
+    assert!(event.contains("status=400"), "{output}");
     assert!(event.contains("elapsed_ms="), "{output}");
-    assert_no_request_data(&output);
+    assert_no_message_data(&output);
 }
 
 #[tokio::test]
@@ -162,5 +167,5 @@ async fn a_transport_failure_records_one_event_with_elapsed_time() {
     );
     assert!(event.contains("status=\"failed\""), "{output}");
     assert!(event.contains("elapsed_ms="), "{output}");
-    assert_no_request_data(&output);
+    assert_no_message_data(&output);
 }

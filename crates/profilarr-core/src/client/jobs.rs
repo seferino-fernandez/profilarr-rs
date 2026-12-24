@@ -178,7 +178,7 @@ impl<'a> Jobs<'a> {
                             .and_then(|result| result.error.as_deref().or(result.output.as_deref()))
                             .map_or_else(
                                 || "Profilarr did not provide failure details".to_string(),
-                                |text| self.transport.redact(text).into_owned(),
+                                str::to_string,
                             );
                         return Err(Error::JobFailed {
                             job_id: id,

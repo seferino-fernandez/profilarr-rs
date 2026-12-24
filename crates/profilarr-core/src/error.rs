@@ -194,8 +194,8 @@ impl StdError for HttpError {
 /// Describes a non-success Profilarr response not covered by another
 /// [`Error`](enum@Error) variant.
 ///
-/// Only this crate can build one, so its message has always been through the
-/// response-size cap and API-key redaction.
+/// Only this crate can build one, so its message always respects the
+/// response-size cap.
 ///
 /// ```compile_fail
 /// let error = profilarr_core::ApiError {
@@ -220,7 +220,7 @@ impl ApiError {
         self.status
     }
 
-    /// Returns Profilarr's explanation of the failure, with the API key redacted.
+    /// Returns Profilarr's explanation of the failure, as Profilarr sent it.
     ///
     /// The text is the first of the response's `message`, `detail`, and
     /// `error` fields that is present, when it is a string; otherwise the
@@ -450,8 +450,7 @@ impl StdError for ConfigError {
 ///
 /// Callers that mutate should check [`Error::outcome_unknown`] before retrying.
 ///
-/// The configured API key is redacted from every message taken from a
-/// response.
+/// Text taken from a response is passed on as Profilarr sent it.
 ///
 /// Configuration loading and client construction return [`Error::Config`]
 /// with a structured [`ConfigError`]; file diagnostics name the affected path.
@@ -506,8 +505,7 @@ pub enum Error {
     Redirected {
         /// HTTP redirect status code.
         status: u16,
-        /// Redirect target from the `Location` header, if present, with the
-        /// API key redacted.
+        /// Redirect target from the `Location` header, if present.
         location: Option<String>,
     },
 
@@ -521,8 +519,7 @@ pub enum Error {
     SetupIncomplete {
         /// HTTP redirect status code.
         status: u16,
-        /// Redirect target from the `Location` header, if present, with the
-        /// API key redacted.
+        /// Redirect target from the `Location` header, if present.
         location: Option<String>,
     },
 
@@ -540,7 +537,7 @@ pub enum Error {
     /// key lacks access to the requested permission area.
     #[error("permission denied (403): {message}")]
     Forbidden {
-        /// Profilarr's redacted `error` text, or a fixed fallback when the
+        /// Profilarr's `error` text, or a fixed fallback when the
         /// response body does not carry one.
         message: String,
     },
@@ -586,7 +583,7 @@ pub enum Error {
     Deserialization {
         /// Route template being decoded, such as `/api/v1/databases/{id}`.
         endpoint: &'static str,
-        /// JSON decoding failure, with the API key redacted.
+        /// JSON decoding failure, which can quote the value it failed on.
         source: serde_json::Error,
     },
 

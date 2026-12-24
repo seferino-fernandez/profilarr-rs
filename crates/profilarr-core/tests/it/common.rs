@@ -2,7 +2,7 @@
 
 use profilarr_core::models::{AnnouncementId, BackupName, BackupUploadName, DatabaseId, JobId};
 use profilarr_core::testing::{InMemory, RecordedBody, RecordedRequest};
-use profilarr_core::{Error, Method, ProfilarrClient, SecretString};
+use profilarr_core::{Error, Method, ProfilarrClient, ProfilarrClientBuilder, SecretString};
 use serde_json::Value;
 
 /// The response fixtures, one directory per API version.
@@ -75,27 +75,20 @@ pub(super) fn assert_forbidden(error: &Error, expected: &str) {
     );
 }
 
-/// Builds a client with `api_key` whose requests `upstream` answers.
-pub(super) fn client_with_key(upstream: &InMemory, api_key: &str) -> ProfilarrClient {
-    ProfilarrClient::builder()
-        .api_key(SecretString::from(api_key))
-        .transport(upstream.clone())
-        .build()
-        .unwrap()
-}
-
 /// Builds a client with the API key `test-key` whose requests `upstream`
 /// answers.
 pub(super) fn client(upstream: &InMemory) -> ProfilarrClient {
-    client_with_key(upstream, "test-key")
+    let key = SecretString::from("test-key");
+    answered_by(upstream).api_key(key).build().unwrap()
 }
 
 /// Builds a client without an API key whose requests `upstream` answers.
 pub(super) fn keyless(upstream: &InMemory) -> ProfilarrClient {
-    ProfilarrClient::builder()
-        .transport(upstream.clone())
-        .build()
-        .unwrap()
+    answered_by(upstream).build().unwrap()
+}
+
+fn answered_by(upstream: &InMemory) -> ProfilarrClientBuilder {
+    ProfilarrClient::builder().transport(upstream.clone())
 }
 
 /// Describes the request an operation is expected to send: `route` filled

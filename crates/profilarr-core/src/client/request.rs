@@ -19,9 +19,8 @@ use crate::wire::WireRequest;
 ///
 /// The request carries the client's API key, when it has one, and user agent,
 /// runs under the request timeout, and never follows redirects. Unsuccessful
-/// responses map to the same errors as typed calls, with the API key redacted
-/// from error bodies; a decode failure names the endpoint `raw request`, and
-/// tracing records the route as `raw request`.
+/// responses map to the same errors as typed calls; a decode failure names the
+/// endpoint `raw request`, and tracing records the route as `raw request`.
 ///
 /// # Examples
 ///

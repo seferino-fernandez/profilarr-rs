@@ -98,7 +98,7 @@ CLI with `cargo run -p profilarr-cli -- status`.
 | [`profilarr-mcp`](crates/profilarr-mcp) | MCP server (`profilarr-mcp`) over stdio |
 
 The CLI and the MCP server both depend on the core library, so requests,
-authentication, configuration, redaction and errors live in one place, and on
+authentication, configuration and errors live in one place, and on
 the catalog, so each operation is declared once and exposed by both:
 
 ```text
@@ -192,8 +192,8 @@ and separates transport failures (`Http`, `Timeout`), authentication
 (`InvalidInput`), job outcomes (`JobFailed`, `JobCancelled`, `JobTimedOut`),
 `Config`, `Io` and `Deserialization`. `Error::is_not_found`,
 `Error::is_timeout` and `Error::outcome_unknown` (the request may have reached
-Profilarr) answer the common questions without matching on variants. Error text
-never contains the API key or other credentials.
+Profilarr) answer the common questions without matching on variants. Text taken
+from a response is passed on as Profilarr sent it.
 
 ## CLI
 

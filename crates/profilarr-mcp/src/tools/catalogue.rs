@@ -12,9 +12,8 @@ use rmcp::model::{CallToolResult, Tool, ToolAnnotations};
 use serde_json::Value;
 
 use super::arguments::decode;
-use super::error::failure_result;
+use super::error::{error_text, tool_error};
 use super::handler::AppTools;
-use super::json::Json;
 use super::schema::{close_object_map, input_schema, output_schema};
 
 /// A tool call whose arguments are decoded, ready to run.
@@ -78,8 +77,11 @@ fn prepare<O: McpOperation>(tools: &AppTools, arguments: Value) -> Result<ToolFu
     let args = decode::<O::Args>(arguments)?;
     Ok(Box::pin(async move {
         match O::handle_tool(&tools.client, args).await {
-            Ok(result) => Json(result).into_result(),
-            Err(failure) => failure_result(&failure),
+            Ok(result) => serde_json::to_value(result).map_or_else(
+                |_error| tool_error("failed to serialize the tool result"),
+                CallToolResult::structured,
+            ),
+            Err(error) => tool_error(error_text(&error)),
         }
     }))
 }

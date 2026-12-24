@@ -105,10 +105,6 @@ mod tests {
 
     #[test]
     fn structured_content_counts_toward_the_limit() {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "builds a structured result to measure, outside any tool"
-        )]
         let result = CallToolResult::structured(json!({"blob": "x".repeat(1000)}));
         let text_only = serialized_len(&result.content).unwrap();
         let guarded = enforce_response_budget(result, text_only + 50);

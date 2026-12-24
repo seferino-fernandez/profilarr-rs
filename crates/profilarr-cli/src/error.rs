@@ -147,7 +147,7 @@ impl From<Error> for CliError {
     }
 }
 
-/// Profilarr's own explanation, already capped and redacted by the client.
+/// Profilarr's own explanation, already capped by the client.
 fn upstream_message(error: &Error) -> Option<&str> {
     if let Error::Api(api) = error {
         Some(api.message())
@@ -185,15 +185,6 @@ impl From<serde_json::Error> for CliError {
     fn from(_error: serde_json::Error) -> Self {
         // The serializer's message can quote the value it failed on.
         Self::runtime("the result could not be serialized for output")
-    }
-}
-
-impl From<profilarr_catalog::Failure> for CliError {
-    fn from(failure: profilarr_catalog::Failure) -> Self {
-        match failure {
-            profilarr_catalog::Failure::Profilarr(error) => error.into(),
-            profilarr_catalog::Failure::Serialize(error) => error.into(),
-        }
     }
 }
 

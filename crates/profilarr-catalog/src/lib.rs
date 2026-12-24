@@ -13,7 +13,7 @@ mod spec;
 mod view;
 mod visit;
 
-pub use operation::{Failure, Operation, Visitor};
+pub use operation::{Operation, Visitor};
 #[cfg(feature = "mcp")]
 pub use spec::McpFace;
 pub use spec::{Adapters, Policy, Spec};

@@ -1,5 +1,5 @@
 //! A failing tool's text: the public message, Profilarr's own message, and
-//! nothing that could carry a secret or a URL.
+//! nothing else from the response body.
 
 use profilarr_core::Method;
 use profilarr_core::testing::InMemory;
@@ -11,7 +11,7 @@ use crate::common::{call, call_tool, canned, complete, error_text, sent, tools_f
 const SENTINEL: &str = "sentinel-secret-2f9c";
 
 #[tokio::test]
-async fn a_rejected_request_shows_the_upstream_message_but_no_secret_or_url() {
+async fn a_rejected_request_shows_the_upstream_message_and_no_other_field() {
     let upstream = InMemory::new();
     upstream.respond(
         Method::PATCH,

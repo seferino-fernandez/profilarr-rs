@@ -73,7 +73,7 @@ Every call of a known tool passes the same checks, in order, before anything
 reaches Profilarr: in read-only mode a write tool is refused; an argument the
 tool does not declare is rejected; the arguments are decoded and validated;
 then a destructive tool is confirmed. Only then does the tool run. Its result
-is redacted once and capped by `max_response_bytes`.
+is capped by `max_response_bytes`.
 
 Every failure is a tool result with `isError: true`, never a protocol error;
 only an unknown tool name is a protocol error. The text is the error's public

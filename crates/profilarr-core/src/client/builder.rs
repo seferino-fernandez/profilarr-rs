@@ -116,8 +116,7 @@ impl ProfilarrClientBuilder {
     /// [`InMemory`](crate::testing::InMemory).
     ///
     /// The base URL, API key and timeouts are still validated, and the key
-    /// is still required and redacted as over HTTP; a supplied HTTP client is
-    /// not used.
+    /// is still required as over HTTP; a supplied HTTP client is not used.
     #[cfg(feature = "test-util")]
     pub fn transport(mut self, transport: crate::testing::InMemory) -> Self {
         self.in_memory = Some(transport);

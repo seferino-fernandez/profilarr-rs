@@ -22,11 +22,10 @@ use crate::{Error, Method, Result};
 /// registered for its method and route template.
 ///
 /// Give it to [`ProfilarrClientBuilder::transport`]; clones share one set of
-/// responses and one request history. Response decoding, error mapping,
-/// redaction and the request and transfer timeouts apply exactly as they do
-/// over HTTP, so an answer delayed past its limit fails with
-/// [`Error::Timeout`]; redirects and request headers belong to HTTP and do
-/// not apply.
+/// responses and one request history. Response decoding, error mapping and
+/// the request and transfer timeouts apply exactly as they do over HTTP, so an
+/// answer delayed past its limit fails with [`Error::Timeout`]; redirects and
+/// request headers belong to HTTP and do not apply.
 ///
 /// A route is the template the operation documents, such as
 /// `"/api/v1/databases/{id}"`; every raw [`Request`](crate::Request) has the
