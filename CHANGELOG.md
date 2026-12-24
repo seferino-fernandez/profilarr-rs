@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/seferino-fernandez/profilarr-rs/compare/v0.1.1...v0.2.0) - 2026-12-24
+
+### Fixed
+
+- connect to http servers without system root certificates ([#5](https://github.com/seferino-fernandez/profilarr-rs/pull/5))
+- [**breaking**] show what Profilarr sends without masking or hiding it ([#4](https://github.com/seferino-fernandez/profilarr-rs/pull/4))
+
 ## [0.1.1](https://github.com/seferino-fernandez/profilarr-rs/compare/v0.1.0...v0.1.1) - 2026-12-23
 
 ### Other
