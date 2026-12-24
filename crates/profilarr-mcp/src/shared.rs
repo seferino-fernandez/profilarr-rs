@@ -24,7 +24,7 @@ pub(crate) struct Args {
 
     /// Logging verbosity. Default reports only errors; `-v` warn, `-vv` info,
     /// `-vvv` debug, `-vvvv` trace; `-q` silences output. When passed, overrides
-    /// the configured `log.level`; `RUST_LOG` still overrides everything.
+    /// the configured `log.level`; `RUST_LOG` still overrides the level.
     #[command(flatten)]
     pub verbosity: Verbosity,
 

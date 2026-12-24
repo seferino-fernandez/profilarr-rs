@@ -399,8 +399,10 @@ Both binaries log to stderr, never stdout.
   `NO_COLOR` is unset.
 - **MCP server.** The level is `-v`/`-q` when given, else `[log] level` /
   `PROFILARR_LOG_LEVEL`, else `info`; a configured value that is not a level
-  logs one warning and falls back to `info`. A configuration error prints one
-  `profilarr-mcp: <message>` line and exits with status 1.
+  logs one warning and falls back to `info`. Debug and trace events of the
+  `rmcp` library can quote whole MCP messages, which can carry a token, so they
+  are never logged, whatever the level or `RUST_LOG`. A configuration error
+  prints one `profilarr-mcp: <message>` line and exits with status 1.
 
 `RUST_LOG` overrides both, with the
 [`tracing-subscriber` filter syntax](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html),
