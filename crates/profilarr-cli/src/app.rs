@@ -5,7 +5,7 @@ use std::io;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser};
-use profilarr_core::env::{Env, SystemEnv, env_non_empty};
+use profilarr_core::env::{Env, SystemEnv};
 use profilarr_core::{Config, ProfilarrClient};
 use tokio::runtime::Runtime;
 
@@ -14,7 +14,7 @@ use crate::commands::{completions, confirm, man};
 use crate::error::CliError;
 use crate::logging;
 use crate::outcome::{self, Outcome};
-use crate::output::Look;
+use crate::output::{Look, colour};
 use crate::{Input, Output};
 
 /// Returns the CLI command tree, for shell completion and documentation tools.
@@ -28,9 +28,14 @@ pub fn command() -> clap::Command {
 ///
 /// Command output goes to `out` and errors to `err`; `stdin` is the input
 /// stream. Commands that call the API build their own current-thread Tokio
-/// runtime, so this must not be called from inside a Tokio runtime; the
-/// `completions` and `man` commands and `--help` build none. Log events go
-/// to `err` as they happen.
+/// runtime; the `completions` and `man` commands and `--help` build none. Log
+/// events go to `err` as they happen. A `backups download` handles Ctrl-C
+/// itself, to remove its partial file, and leaves the handler installed.
+///
+/// # Panics
+///
+/// Panics when a command that calls the API is run from inside a Tokio
+/// runtime.
 pub fn run<I, T>(
     argv: I,
     out: &mut impl Output,
@@ -45,10 +50,14 @@ where
 }
 
 /// Runs the CLI like [`run`], reading configuration variables, the colour
-/// variables (`NO_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR`) and `RUST_LOG` from
-/// `env` instead of the process environment.
+/// variables (`NO_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR`, `TERM`) and
+/// `RUST_LOG` from `env` instead of the process environment.
 ///
 /// The HTTP proxy variables are still read from the process.
+///
+/// # Panics
+///
+/// Panics like [`run`].
 pub fn run_with_env<I, T>(
     argv: I,
     env: &impl Env,
@@ -92,6 +101,10 @@ impl<'e, E: Env> Prebuilt<'e, E> {
 /// have no effect and the log level comes from `-v`/`-q` or `RUST_LOG`
 /// alone. Give it a client over `profilarr_core::testing::InMemory` (the
 /// `test-util` feature) to run commands without a network.
+///
+/// # Panics
+///
+/// Panics like [`run`].
 pub fn run_with_client<I, T, E>(
     argv: I,
     prebuilt: Prebuilt<'_, E>,
@@ -181,8 +194,8 @@ where
     }
 }
 
-/// Writes help, a version or a usage error where clap would, coloured only on
-/// a terminal without `NO_COLOR`, and returns clap's exit code.
+/// Writes help, a version or a usage error where clap would and returns
+/// clap's exit code.
 fn usage(
     error: &clap::Error,
     env: &impl Env,
@@ -203,7 +216,7 @@ fn usage(
 
 fn write_styled(stream: &mut impl Output, error: &clap::Error, env: &impl Env) -> io::Result<()> {
     let rendered = error.render();
-    let text = if stream.is_terminal() && env_non_empty(env, "NO_COLOR").is_none() {
+    let text = if colour(stream.is_terminal(), env) {
         rendered.ansi().to_string()
     } else {
         rendered.to_string()
@@ -236,7 +249,12 @@ where
             return Ok(Outcome::bytes(completions::run(shell, command())));
         }
         Command::Local(Local::Man { out_dir }) => {
-            man::run(command(), &out_dir)?;
+            man::run(command(), &out_dir).map_err(|error| {
+                CliError::runtime(format!(
+                    "could not write man pages to {}: {error}",
+                    out_dir.display()
+                ))
+            })?;
             return Ok(Outcome::empty());
         }
         Command::Operation(invocation) => invocation,
@@ -257,5 +275,9 @@ where
     };
     let level = logging::level(globals.verbosity, configured.as_deref(), err);
     let runtime = runtime()?;
-    logging::run_logged(&runtime, invocation.run(&client), level, env, err)
+    let outcome = logging::run_logged(&runtime, invocation.run(&client), level, env, err);
+    // Dropping the runtime would wait for a name lookup that outlived its
+    // timeout before the outcome is written.
+    runtime.shutdown_background();
+    outcome
 }

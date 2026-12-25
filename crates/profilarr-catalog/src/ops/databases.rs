@@ -425,6 +425,9 @@ impl crate::cli::CliOperation for Sync {
     const EXAMPLES: Option<&'static str> = Some(
         "Examples:\n  profilarr databases sync 3\n  profilarr databases sync 3 --wait --timeout 600",
     );
+    const MAY_HAVE_RUN: Option<&'static str> = Some(
+        "Profilarr may still have queued the sync; check with `profilarr status` before retrying",
+    );
 
     fn params(args: &Self::Args) -> DatabaseParams {
         args.params

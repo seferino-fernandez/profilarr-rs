@@ -4,7 +4,12 @@
 //! syncs it, renames it into place, then fsyncs the parent directory so the
 //! new directory entry survives a crash. Every blocking filesystem step runs
 //! on tokio's blocking pool.
+//!
+//! The rename has two effects a plain write would not: on Unix the file is
+//! readable and writable by its owner alone (mode 0600), and a destination
+//! that is a symbolic link is replaced rather than written through.
 
+use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -46,8 +51,8 @@ impl AtomicFile {
             tokio::task::spawn_blocking(move || -> Result<_> {
                 let temporary = NamedTempFile::new_in(&parent).map_err(|error| {
                     context(
-                        &error,
-                        &format!(
+                        error,
+                        format!(
                             "failed to create a temporary download beside {}",
                             destination.display()
                         ),
@@ -55,8 +60,8 @@ impl AtomicFile {
                 })?;
                 let reopened = temporary.reopen().map_err(|error| {
                     context(
-                        &error,
-                        &format!(
+                        error,
+                        format!(
                             "failed to open temporary download for {}",
                             destination.display()
                         ),
@@ -82,6 +87,9 @@ impl AtomicFile {
 
     /// Syncs the temporary file, moves it to the destination, then fsyncs
     /// the destination's directory (Unix only).
+    ///
+    /// An error means the destination is as it was: once the file is in place
+    /// it is complete, so a directory that cannot be synced is not one.
     pub(crate) async fn commit(self) -> Result<()> {
         let Self {
             mut file,
@@ -101,23 +109,15 @@ impl AtomicFile {
             };
             drop(persisted.map_err(|error| {
                 context(
-                    &error.error,
-                    &format!("failed to persist download to {}", destination.display()),
+                    error.error,
+                    format!("failed to persist download to {}", destination.display()),
                 )
             })?);
             #[cfg(unix)]
-            std::fs::File::open(&parent)
-                .and_then(|directory| directory.sync_all())
-                .map_err(|error| {
-                    context(
-                        &error,
-                        &format!(
-                            "downloaded to {}, but syncing its directory failed, \
-                             so the file may not survive a crash",
-                            destination.display()
-                        ),
-                    )
-                })?;
+            if let Err(_unsynced) =
+                std::fs::File::open(&parent).and_then(|directory| directory.sync_all())
+            {
+            }
             #[cfg(not(unix))]
             let _ = parent;
             Ok(())
@@ -127,9 +127,35 @@ impl AtomicFile {
     }
 }
 
-/// An [`Error::Io`] of `error`'s kind that says what was being done.
-pub(crate) fn context(error: &io::Error, context: &str) -> Error {
-    Error::Io(io::Error::new(error.kind(), format!("{context}: {error}")))
+/// An [`Error::Io`] of `error`'s kind that says what was being done, with
+/// `error` as its source.
+pub(crate) fn context(error: io::Error, context: String) -> Error {
+    Error::Io(io::Error::new(
+        error.kind(),
+        Context {
+            text: context,
+            source: error,
+        },
+    ))
+}
+
+/// What was being done when `source` happened.
+#[derive(Debug)]
+struct Context {
+    text: String,
+    source: io::Error,
+}
+
+impl fmt::Display for Context {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for Context {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
 }
 
 #[cfg(test)]

@@ -23,6 +23,9 @@ pub(crate) enum CliError {
     /// Work was handed to Profilarr and has not finished. Exits 4.
     #[error("{0}")]
     Queued(Report),
+    /// Ctrl-C stopped the run. Exits 130, as a shell reports it.
+    #[error("{0}")]
+    Interrupted(Report),
 }
 
 impl CliError {
@@ -72,6 +75,7 @@ impl CliError {
             Self::Runtime(_) => ExitCode::FAILURE,
             Self::CheckFailed(_) => ExitCode::from(3),
             Self::Queued(_) => ExitCode::from(4),
+            Self::Interrupted(_) => ExitCode::from(130),
         }
     }
 
@@ -80,7 +84,8 @@ impl CliError {
             Self::Usage(report)
             | Self::Runtime(report)
             | Self::CheckFailed(report)
-            | Self::Queued(report) => report,
+            | Self::Queued(report)
+            | Self::Interrupted(report) => report,
         }
     }
 }
@@ -130,11 +135,18 @@ fn one_line(text: &str) -> String {
         .to_owned()
 }
 
+/// A configuration or local I/O failure lists each cause below its headline;
+/// the public message of any other error already names its cause.
 impl From<&Error> for Report {
     fn from(error: &Error) -> Self {
-        let mut report = Self::new(error.public_message());
-        for cause in local_causes(error) {
-            report.push(&cause);
+        if !matches!(error, Error::Config(_) | Error::Io(_)) {
+            return Self::new(error.public_message());
+        }
+        let mut report = Self::new(error.to_string());
+        let mut cause = error.source();
+        while let Some(current) = cause {
+            report.push(&current.to_string());
+            cause = current.source();
         }
         report
     }
@@ -142,6 +154,11 @@ impl From<&Error> for Report {
 
 impl From<Error> for CliError {
     fn from(error: Error) -> Self {
+        if let Error::Io(cause) = &error
+            && cause.kind() == io::ErrorKind::Interrupted
+        {
+            return Self::Interrupted(Report::new(cause.to_string()));
+        }
         let mut report = Report::from(&error);
         if let Error::JobTimedOut { job_id, .. } = &error {
             report.push(&format!("check it with `profilarr jobs get {job_id}`"));
@@ -153,22 +170,6 @@ impl From<Error> for CliError {
             Self::Runtime(report)
         }
     }
-}
-
-/// The text of each cause below a configuration or local I/O failure.
-///
-/// The headline of any other error already names its cause.
-fn local_causes(error: &Error) -> Vec<String> {
-    let mut causes = Vec::new();
-    if !matches!(error, Error::Config(_) | Error::Io(_)) {
-        return causes;
-    }
-    let mut cause = error.source();
-    while let Some(current) = cause {
-        causes.push(current.to_string());
-        cause = current.source();
-    }
-    causes
 }
 
 impl From<io::Error> for CliError {
@@ -247,10 +248,13 @@ mod tests {
             path: "/c.toml".into(),
             source,
         }));
-        assert_eq!(
-            text(&error),
-            "failed to read /c.toml: entity not found\n  gone away"
-        );
+        assert_eq!(text(&error), "failed to read /c.toml\n  gone away");
+    }
+
+    #[test]
+    fn a_local_file_failure_is_printed_below_its_kind() {
+        let error = CliError::from(Error::Io(std::io::Error::other("disk gone")));
+        assert_eq!(text(&error), "I/O error\n  disk gone");
     }
 
     #[test]

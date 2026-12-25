@@ -151,8 +151,9 @@ HTTP timeouts are configured under `[http]` or through the environment:
 | Request: each whole request, including the response body | `timeout_secs` | `PROFILARR_HTTP_TIMEOUT_SECS` | 30 s |
 | Transfer: replaces the request timeout for backup download, backup upload, and database creation only | `transfer_timeout_secs` | `PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS` | 300 s |
 
-Establishing a connection is limited to a fixed 10 s. Exceeding a total
-timeout returns `Error::Timeout`, which names the setting to raise. A timed-out database creation may still have linked the
+Both are whole seconds above zero. Establishing a connection is limited to a
+fixed 10 s. Exceeding a total timeout returns `Error::Timeout`, which names the
+setting to raise. A timed-out database creation may still have linked the
 database.
 
 ## Cancellation

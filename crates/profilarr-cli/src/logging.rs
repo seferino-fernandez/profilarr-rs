@@ -14,6 +14,7 @@ use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::Output;
+use crate::output::colour;
 
 /// The level when neither a flag nor configuration sets one.
 const DEFAULT_LEVEL: LevelFilter = LevelFilter::ERROR;
@@ -45,9 +46,27 @@ pub(crate) fn level(
     })
 }
 
+/// The filter: `RUST_LOG` from `env` when it is valid, else `level` for this
+/// program's crates. An invalid `RUST_LOG` is reported once on `err`.
+fn filter(level: LevelFilter, env: &impl Env, err: &mut impl Output) -> EnvFilter {
+    if let Some(directives) = env_non_empty(env, EnvFilter::DEFAULT_ENV) {
+        if let Ok(filter) = EnvFilter::try_new(directives) {
+            return filter;
+        }
+        // The value is not echoed: a mistyped secret could land here too.
+        let warned = writeln!(
+            err,
+            "profilarr: warning: {} is not a valid log filter and is ignored",
+            EnvFilter::DEFAULT_ENV
+        );
+        // The warning is advisory; a stderr that cannot take it changes nothing.
+        if let Err(_unwritable) = warned {}
+    }
+    EnvFilter::new(format!("profilarr_core={level},profilarr_cli={level}"))
+}
+
 /// Runs `future` on `runtime` with its log events written to `err` as they
-/// happen, at `level` unless a valid `RUST_LOG` in `env` says otherwise, and
-/// styled only when `err` is a terminal and `NO_COLOR` is unset in `env`.
+/// happen, at `level` unless a valid `RUST_LOG` in `env` says otherwise.
 pub(crate) fn run_logged<T>(
     runtime: &Runtime,
     future: impl Future<Output = T>,
@@ -56,13 +75,9 @@ pub(crate) fn run_logged<T>(
     err: &mut impl Output,
 ) -> T {
     let sink = Sink::default();
-    let filter = env_non_empty(env, EnvFilter::DEFAULT_ENV)
-        .and_then(|directives| EnvFilter::try_new(directives).ok())
-        .unwrap_or_else(|| EnvFilter::new(format!("profilarr_core={level},profilarr_cli={level}")));
-    let ansi = err.is_terminal() && env_non_empty(env, "NO_COLOR").is_none();
     let _scope = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_ansi(ansi)
+        .with_env_filter(filter(level, env, err))
+        .with_ansi(colour(err.is_terminal(), env))
         .with_writer(sink.clone())
         .finish()
         .set_default();

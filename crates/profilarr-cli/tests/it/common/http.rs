@@ -3,6 +3,8 @@
 //! first-run setup redirect, and the configuration path from the process
 //! environment to a real client.
 
+#[cfg(unix)]
+use std::io::Read;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread::JoinHandle;
@@ -34,6 +36,26 @@ impl OneShot {
         Self { address, served }
     }
 
+    /// Listens on a free loopback port, answers the first request with the
+    /// start of a longer body, and holds the connection open until the client
+    /// hangs up.
+    #[cfg(unix)]
+    #[expect(clippy::unwrap_used, reason = "test setup must bind a loopback port")]
+    pub(crate) fn stall() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let served = std::thread::spawn(move || {
+            let start = b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\npartial";
+            let Some((head, mut stream)) = respond(&listener, start) else {
+                return String::new();
+            };
+            // Ends when the client hangs up, cleanly or not.
+            if let Err(_reset) = stream.read_to_end(&mut Vec::new()) {}
+            head
+        });
+        Self { address, served }
+    }
+
     /// The base URL of the listener.
     pub(crate) fn url(&self) -> String {
         format!("http://{}", self.address)
@@ -53,16 +75,19 @@ impl OneShot {
     }
 }
 
-/// Reads one request head from the first connection and writes `response`.
+/// Answers the first connection with `response` and hangs up, returning the
+/// request head.
 fn serve(listener: &TcpListener, response: &[u8]) -> String {
-    let Ok((stream, _)) = listener.accept() else {
-        return String::new();
-    };
-    let mut reader = BufReader::new(stream);
+    respond(listener, response).map_or_else(String::new, |(head, _hung_up)| head)
+}
+
+/// Reads one request head from the first connection and writes `response`,
+/// returning the head, lower-cased, and the open connection.
+fn respond(listener: &TcpListener, response: &[u8]) -> Option<(String, TcpStream)> {
+    let (mut stream, _) = listener.accept().ok()?;
+    let mut reader = BufReader::new(&stream);
     let mut head = String::new();
     while reader.read_line(&mut head).is_ok_and(|read| read > 2) {}
-    if reader.into_inner().write_all(response).is_err() {
-        return String::new();
-    }
-    head.to_ascii_lowercase()
+    stream.write_all(response).ok()?;
+    Some((head.to_ascii_lowercase(), stream))
 }

@@ -171,17 +171,9 @@ impl<'a> Jobs<'a> {
                 match job.status {
                     JobStatus::Success => return Ok(job),
                     JobStatus::Failed => {
-                        let message = job
-                            .result
-                            .as_ref()
-                            .and_then(|result| result.error.as_deref().or(result.output.as_deref()))
-                            .map_or_else(
-                                || "Profilarr did not provide failure details".to_string(),
-                                str::to_string,
-                            );
                         return Err(Error::JobFailed {
                             job_id: id,
-                            message,
+                            message: failure_text(&job),
                         });
                     }
                     JobStatus::Cancelled => return Err(Error::JobCancelled { job_id: id }),
@@ -198,6 +190,22 @@ impl<'a> Jobs<'a> {
                 timeout: options.timeout,
             })?
     }
+}
+
+/// Returns the first of the failed `job`'s error and output that says anything.
+fn failure_text(job: &JobResponse) -> String {
+    job.result
+        .as_ref()
+        .and_then(|result| {
+            [&result.error, &result.output]
+                .into_iter()
+                .flatten()
+                .find(|text| !text.trim().is_empty())
+        })
+        .map_or_else(
+            || "Profilarr did not provide failure details".to_string(),
+            Clone::clone,
+        )
 }
 
 #[cfg(test)]

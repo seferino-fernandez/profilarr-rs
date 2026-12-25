@@ -211,6 +211,9 @@ impl crate::cli::CliOperation for Create {
     type Args = crate::cli::QueuedArgs<NoParams>;
     const EXAMPLES: Option<&'static str> =
         Some("Examples:\n  profilarr backups create\n  profilarr backups create --wait");
+    const MAY_HAVE_RUN: Option<&'static str> = Some(
+        "Profilarr may still have queued the backup; check with `profilarr status` and `profilarr backups list` before retrying",
+    );
 
     fn params(args: &Self::Args) -> NoParams {
         args.params

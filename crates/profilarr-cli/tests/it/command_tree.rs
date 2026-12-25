@@ -392,7 +392,10 @@ fn rust_log_in_the_run_environment_beats_the_verbosity_flags() {
 }
 
 #[test]
-fn an_invalid_rust_log_falls_back_to_the_chosen_level() {
+fn an_invalid_rust_log_warns_once_and_falls_back_to_the_chosen_level() {
     let err = quiet_health_stderr("profilarr_core=loud");
-    assert_eq!(err, "");
+    assert_eq!(
+        err,
+        "profilarr: warning: RUST_LOG is not a valid log filter and is ignored\n"
+    );
 }

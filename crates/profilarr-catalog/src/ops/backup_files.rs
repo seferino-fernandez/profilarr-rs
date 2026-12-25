@@ -1,7 +1,9 @@
 //! Backup transfer between Profilarr and local files, which only the CLI
 //! runs.
 
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::pin::pin;
 
 use profilarr_core::models::{BackupName, BackupUploadName, BackupUploadResponse};
 use profilarr_core::{Error, ProfilarrClient};
@@ -18,7 +20,8 @@ use crate::{Column, Operation, Spec, View};
 pub struct DownloadParams {
     /// Server-side backup filename.
     pub filename: BackupName,
-    /// Destination path; defaults to the server-side filename.
+    /// Destination file, or a directory to save into under the server-side
+    /// filename [default: the current directory].
     #[cfg_attr(feature = "cli", arg(long))]
     pub dest: Option<PathBuf>,
     /// Atomically replace an existing destination.
@@ -49,7 +52,7 @@ impl Operation for Download {
         name: "download_backup",
         title: "Download Profilarr backup",
         about: "Download a sanitized backup archive atomically.",
-        long_about: "Download a sanitized backup archive atomically. The archive streams into a temporary file beside the destination, which replaces the destination only once complete; an existing destination is kept unless forced.",
+        long_about: "Download a sanitized backup archive atomically. The archive streams into a temporary file beside the destination, which replaces the destination only once complete; an existing destination is kept unless forced, and Ctrl-C removes the partial file. On Unix only its owner can read the saved file (mode 0600).",
         policy: READ,
         view: View::Table(&[
             Column::new("/filename", "Filename"),
@@ -64,7 +67,8 @@ impl Operation for Download {
     ///
     /// Returns [`Error::InvalidInput`] when the destination exists and
     /// `force` is not set, and [`Error::Io`] when the local file cannot be
-    /// written; the destination is then left as it was.
+    /// written, or, of kind [`Interrupted`](io::ErrorKind::Interrupted), when
+    /// Ctrl-C stops the transfer. The destination is then left as it was.
     async fn call(
         client: &ProfilarrClient,
         params: DownloadParams,
@@ -74,11 +78,15 @@ impl Operation for Download {
             dest,
             force,
         } = params;
-        let destination = dest.unwrap_or_else(|| PathBuf::from(filename.as_str()));
+        let destination = match dest {
+            Some(directory) if is_directory(&directory).await => directory.join(filename.as_str()),
+            Some(file) => file,
+            None => PathBuf::from(filename.as_str()),
+        };
         let exists = tokio::fs::try_exists(&destination).await.map_err(|error| {
             context(
-                &error,
-                &format!("failed to inspect {}", destination.display()),
+                error,
+                format!("failed to inspect {}", destination.display()),
             )
         })?;
         if exists && !force {
@@ -95,8 +103,21 @@ impl Operation for Download {
         } else {
             Replace::NoClobber
         };
+        let mut interrupt = pin!(ctrl_c());
+        // Polled once first, so Ctrl-C is caught from before the temporary
+        // file exists.
+        tokio::select! {
+            biased;
+            () = &mut interrupt => return Err(interrupted(&destination)),
+            () = std::future::ready(()) => {}
+        }
+        let backups = client.backups();
         let mut file = AtomicFile::create(&destination, replace).await?;
-        let bytes = client.backups().download(&filename, file.writer()).await?;
+        let bytes = tokio::select! {
+            biased;
+            () = &mut interrupt => return Err(interrupted(&destination)),
+            received = backups.download(&filename, file.writer()) => received?,
+        };
         file.commit().await?;
         Ok(DownloadedBackup {
             filename: filename.to_string(),
@@ -104,6 +125,27 @@ impl Operation for Download {
             bytes,
         })
     }
+}
+
+/// A path that cannot be inspected is left for the write to report.
+async fn is_directory(path: &Path) -> bool {
+    tokio::fs::metadata(path)
+        .await
+        .is_ok_and(|metadata| metadata.is_dir())
+}
+
+/// Resolves on Ctrl-C, or never when the process cannot listen for it.
+async fn ctrl_c() {
+    if tokio::signal::ctrl_c().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+fn interrupted(destination: &Path) -> Error {
+    Error::Io(io::Error::new(
+        io::ErrorKind::Interrupted,
+        format!("interrupted; {} is unchanged", destination.display()),
+    ))
 }
 
 /// The local archive to upload.
@@ -148,8 +190,8 @@ impl Operation for Upload {
         let path = params.path;
         let metadata = tokio::fs::metadata(&path).await.map_err(|error| {
             context(
-                &error,
-                &format!("failed to inspect upload {}", path.display()),
+                error,
+                format!("failed to inspect upload {}", path.display()),
             )
         })?;
         if !metadata.is_file() {
@@ -158,28 +200,37 @@ impl Operation for Upload {
                 message: format!("{} is not a regular file", path.display()),
             });
         }
-        let filename: BackupUploadName = path
+        let filename = path
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or_else(|| Error::InvalidInput {
                 field: "path",
                 message: "the file name must be valid UTF-8".to_string(),
-            })?
-            .parse()?;
-        let reader = tokio::fs::File::open(&path).await.map_err(|error| {
-            context(&error, &format!("failed to open upload {}", path.display()))
-        })?;
-        client
-            .backups()
-            .upload(&filename, reader, metadata.len())
-            .await
+            })
+            .and_then(upload_name)?;
+        let unreadable =
+            |error| context(error, format!("failed to open upload {}", path.display()));
+        let reader = tokio::fs::File::open(&path).await.map_err(unreadable)?;
+        // The opened file's size, in case the path was replaced since.
+        let size = reader.metadata().await.map_err(unreadable)?.len();
+        client.backups().upload(&filename, reader, size).await
     }
+}
+
+/// Parses the file name of an upload, whose argument is `path`.
+fn upload_name(name: &str) -> profilarr_core::Result<BackupUploadName> {
+    name.parse().map_err(|mut error| {
+        if let Error::InvalidInput { field, .. } = &mut error {
+            *field = "path";
+        }
+        error
+    })
 }
 
 impl crate::cli::CliOperation for Download {
     type Args = DownloadParams;
     const EXAMPLES: Option<&'static str> = Some(
-        "Examples:\n  profilarr backups download backup-2026-07-21-120000.tar.gz\n  profilarr backups download backup-2026-07-21-120000.tar.gz --dest latest.tar.gz --force",
+        "Examples:\n  profilarr backups download backup-2026-07-21-120000.tar.gz\n  profilarr backups download backup-2026-07-21-120000.tar.gz --dest latest.tar.gz --force\n  profilarr backups download backup-2026-07-21-120000.tar.gz --dest ~/backups",
     );
 
     fn params(args: &DownloadParams) -> DownloadParams {
@@ -189,11 +240,14 @@ impl crate::cli::CliOperation for Download {
 
 impl crate::cli::CliOperation for Upload {
     type Args = UploadParams;
+    const MAY_HAVE_RUN: Option<&'static str> = Some(
+        "Profilarr may still have stored the backup; check with `profilarr backups list` before retrying",
+    );
 
     /// A name that is not UTF-8 is left for the upload itself to reject.
     fn check(args: &UploadParams) -> profilarr_core::Result<()> {
         if let Some(name) = args.path.file_name().and_then(std::ffi::OsStr::to_str) {
-            name.parse::<BackupUploadName>()?;
+            upload_name(name)?;
         }
         Ok(())
     }

@@ -24,6 +24,19 @@ pub(crate) enum TableWidth {
     Terminal,
 }
 
+impl TableWidth {
+    /// The width left for a table that starts `columns` in from the edge. The
+    /// width of the terminal behind stdout is not known here and stays.
+    pub(crate) fn minus(self, columns: usize) -> Self {
+        match self {
+            Self::Columns(width) => {
+                Self::Columns(width.saturating_sub(u16::try_from(columns).unwrap_or(u16::MAX)))
+            }
+            Self::Unbounded | Self::Terminal => self,
+        }
+    }
+}
+
 /// What the stream a table goes to can show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Look {
@@ -49,10 +62,10 @@ impl Look {
     }
 }
 
-/// Decides colour the way `anstream` does, from `env` instead of the process:
-/// `NO_COLOR` wins, then `CLICOLOR_FORCE`, then `CLICOLOR=0`, then whether
-/// the stream is a terminal.
-fn colour(is_terminal: bool, env: &impl Env) -> bool {
+/// Decides colour for help, errors, logs and tables alike, from `env` instead
+/// of the process: `NO_COLOR` wins, then `CLICOLOR_FORCE`, then `CLICOLOR=0`,
+/// then whether the stream is a terminal whose `TERM` is not `dumb`.
+pub(crate) fn colour(is_terminal: bool, env: &impl Env) -> bool {
     if env_non_empty(env, "NO_COLOR").is_some() {
         false
     } else if env_non_empty(env, "CLICOLOR_FORCE").is_some_and(|value| value != "0") {
@@ -60,7 +73,7 @@ fn colour(is_terminal: bool, env: &impl Env) -> bool {
     } else if env.get("CLICOLOR").as_deref() == Some("0") {
         false
     } else {
-        is_terminal
+        is_terminal && env.get("TERM").as_deref() != Some("dumb")
     }
 }
 
@@ -84,6 +97,9 @@ mod tests {
         assert!(!colour(false, &MapEnv::new().with("CLICOLOR_FORCE", "0")));
         assert!(!colour(true, &force.with("NO_COLOR", "1")));
         assert!(!colour(true, &MapEnv::new().with("CLICOLOR", "0")));
+        let dumb = MapEnv::new().with("TERM", "dumb");
+        assert!(!colour(true, &dumb));
+        assert!(colour(true, &dumb.with("CLICOLOR_FORCE", "1")));
         assert!(colour(true, &MapEnv::new().with("NO_COLOR", "")));
     }
 

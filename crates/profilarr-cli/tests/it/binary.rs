@@ -101,3 +101,65 @@ fn an_http_server_needs_no_system_root_certificates() {
             .starts_with("get http://profilarr:6868/api/v1/health ")
     );
 }
+
+/// A variable that is not UTF-8 is reported instead of being treated as
+/// unset.
+#[cfg(unix)]
+#[test]
+fn a_variable_that_is_not_utf_8_is_an_error() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let directory = tempfile::tempdir().unwrap();
+    let output = profilarr_in(directory.path())
+        .env("PROFILARR_API_KEY", OsStr::from_bytes(b"key-\xff"))
+        .arg("status")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "profilarr: invalid PROFILARR_API_KEY: expected UTF-8 text\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn ctrl_c_during_a_download_leaves_no_partial_file() {
+    let server = OneShot::stall();
+    let home = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let entries = || std::fs::read_dir(directory.path()).unwrap().count();
+    let mut child = profilarr_in(home.path())
+        .env("PROFILARR_BASE_URL", server.url())
+        .env("PROFILARR_API_KEY", "test-key")
+        .args(["backups", "download", "backup-test.tar.gz", "--dest"])
+        .arg(directory.path().join("local.tar.gz"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = std::time::Instant::now();
+    while entries() == 0 {
+        assert!(started.elapsed().as_secs() < 20, "no download started");
+        assert_eq!(child.try_wait().unwrap(), None);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    let killed = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let output = child.wait_with_output().unwrap();
+
+    assert_eq!(entries(), 0, "{output:?}");
+    assert_eq!(output.status.code(), Some(130), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!(
+            "profilarr: interrupted; {} is unchanged\n",
+            directory.path().join("local.tar.gz").display()
+        )
+    );
+}

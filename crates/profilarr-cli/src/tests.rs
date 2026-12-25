@@ -120,6 +120,39 @@ fn a_command_that_calls_the_api_builds_one_runtime() {
     assert_eq!(built, 1);
 }
 
+/// A name lookup that outlives its connect timeout keeps blocking a thread of
+/// the runtime; the error must not wait for it.
+#[test]
+fn a_blocked_runtime_thread_does_not_hold_back_the_result() {
+    let (release, blocked) = std::sync::mpsc::channel::<()>();
+    let client = ProfilarrClient::builder()
+        .api_key(SecretString::from("test-key"))
+        .transport(InMemory::new())
+        .build()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let code =
+        run_inner(
+            ["profilarr", "arr-instances", "list"],
+            Session::new(&MapEnv::new(), Connect::Client(client), || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                drop(runtime.spawn_blocking(move || {
+                    blocked.recv_timeout(std::time::Duration::from_secs(20))
+                }));
+                Ok(runtime)
+            }),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut &b""[..],
+        );
+    let waited = started.elapsed();
+    drop(release);
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(waited < std::time::Duration::from_secs(10), "{waited:?}");
+}
+
 #[test]
 fn every_command_accepts_every_output_format() {
     use clap::{Parser, ValueEnum};

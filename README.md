@@ -191,8 +191,9 @@ and separates transport failures (`Http`, `Timeout`), authentication
 `RateLimited`, `Redirected`, `SetupIncomplete`), input rejected before sending
 (`InvalidInput`), job outcomes (`JobFailed`, `JobCancelled`, `JobTimedOut`),
 `Config`, `Io` and `Deserialization`. `Error::is_not_found`,
-`Error::is_timeout` and `Error::outcome_unknown` (the request may have reached
-Profilarr) answer the common questions without matching on variants. Text taken
+`Error::is_timeout` and `Error::outcome_unknown` (Profilarr may have handled the
+request, as after a timeout or a gateway's 502 or 504) answer the common
+questions without matching on variants. Text taken
 from a response is passed on as Profilarr sent it.
 
 ## CLI
@@ -201,7 +202,7 @@ The `profilarr` binary is organised as noun-verb commands:
 
 | Command | Verbs |
 | --- | --- |
-| `profilarr system` | `health` (public server health), `status` (aggregate status, including active and queued jobs), `openapi` (the complete served OpenAPI document) |
+| `profilarr system` | `health` (public server health), `status` (aggregate status, including active and queued jobs), `openapi` (the served OpenAPI document; complete with `--output json`) |
 | `profilarr arr-instances` | `list` |
 | `profilarr databases` | `list`, `get`, `create`, `update`, `delete`, `sync` |
 | `profilarr jobs` | `get`, `wait` |
@@ -223,8 +224,10 @@ Lists print as tables, single resources (`databases get`, `jobs get`,
 sub-cards and sub-tables, and CSV as one row per item with booleans as
 `true`/`false`. Tables show booleans as `Yes`/`No`, fit the terminal width
 (cutting a long cell to one line ending in `…`) and print in full when stdout
-is not a terminal. Colour appears only on a terminal, and follows `NO_COLOR`
-and `CLICOLOR_FORCE`. `system openapi --output json` prints the served document;
+is not a terminal, without any escape sequence the data holds; JSON and CSV
+carry the data exactly. Help, errors, logs and tables are coloured on a terminal
+unless `NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` is set; `CLICOLOR_FORCE=1`
+colours them everywhere. `system openapi --output json` prints the served document;
 `table` and `csv` list its operations (method, path, summary). Data goes to
 stdout and logs and errors to stderr, so JSON and CSV output is safe to pipe.
 
@@ -246,10 +249,12 @@ and `settings update` (lowering retention deletes older archives) ask
 `Proceed? [y/N]` on stderr when stdin is a terminal, and anything but `y` or
 `yes` aborts with exit code 1 before any request. Without a terminal they are
 refused with exit code 2 unless `-y`/`--yes` is given.
-`backups download` requires `--force` to replace an existing destination.
-Downloads are written beside the destination and persisted only after the
-transfer succeeds. See the [CLI crate README](crates/profilarr-cli/README.md)
-for every command.
+`backups download` saves to the `--dest` file, or under the backup's own name in
+the `--dest` directory or the current one, and requires `--force` to replace an
+existing file. Downloads are written beside the destination and persisted only
+after the transfer succeeds; Ctrl-C removes the partial file. On Unix only its
+owner can read a saved archive (mode 0600). See the
+[CLI crate README](crates/profilarr-cli/README.md) for every command.
 
 ### Exit codes
 
@@ -260,6 +265,7 @@ for every command.
 | `2` | Usage error: unknown command, a group without a verb, missing or invalid argument, input rejected before any request, or a destructive command without a terminal or `--yes` |
 | `3` | A check reported failure: `health` found Profilarr `unhealthy` (the report is still printed) |
 | `4` | Queued: `databases sync` or `backups create` without `--wait`, a job wait that timed out while the job is still queued or running, or a `--wait` that could not read the job's status |
+| `130` | Ctrl-C stopped a `backups download`; its destination is unchanged |
 
 Errors print as `profilarr: <message>` on stderr, with everything Profilarr said
 about the failure as it sent it, then each further cause on its own indented
@@ -393,8 +399,9 @@ be reached through a proxy whose own URL is `https`. Connecting is
 limited to a fixed 10 s. The request timeout bounds each whole request,
 including its body; the
 transfer timeout replaces it for backup download, backup upload and database
-creation. A timeout error names the setting to raise. A timed-out database
-creation may still have succeeded, so list databases before retrying.
+creation. Both are whole seconds above zero. A timeout error names the setting
+to raise. A timed-out write may still have succeeded, so look before retrying:
+the CLI says where. A `PROFILARR_*` variable that is not UTF-8 is an error.
 
 ## Logging
 
@@ -403,9 +410,9 @@ Both binaries log to stderr, never stdout.
 - **CLI.** The level is `-v`/`-q` when given (`-v` warn, `-vv` info, `-vvv`
   debug, `-vvvv` trace, `-q` silent), else `[log] level` /
   `PROFILARR_LOG_LEVEL`, else `error`; a configured value that is not a level
-  prints one warning and is ignored. Events from `profilarr_core` and
-  `profilarr_cli` are logged, coloured only when stderr is a terminal and
-  `NO_COLOR` is unset.
+  prints one warning and is ignored, as does an invalid `RUST_LOG`. Events from
+  `profilarr_core` and `profilarr_cli` are logged, coloured under the same
+  rules as the CLI's other output.
 - **MCP server.** The level is `-v`/`-q` when given, else `[log] level` /
   `PROFILARR_LOG_LEVEL`, else `info`; a configured value that is not a level
   logs one warning and falls back to `info`. Debug and trace events of the

@@ -16,7 +16,7 @@ mod view;
 pub(crate) use buffered::write_buffered;
 pub(crate) use csv::write_record;
 pub(crate) use document::{HEADERS as OPERATION_HEADERS, operations};
-pub(crate) use format::{Look, OutputFormat, TableWidth};
+pub(crate) use format::{Look, OutputFormat, TableWidth, colour};
 pub(crate) use json::write_json;
 #[cfg(test)]
 pub(crate) use plain::PLAIN;

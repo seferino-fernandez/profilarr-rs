@@ -139,23 +139,81 @@ impl Output for Terminal {
     }
 }
 
+/// Runs `profilarr` with `args` in `env` on two terminals, over an upstream
+/// that is healthy; returns whether stdout and stderr were coloured.
+fn coloured(args: &[&str], env: &MapEnv) -> (bool, bool) {
+    let upstream = InMemory::new();
+    upstream.respond(
+        Method::GET,
+        "/api/v1/health",
+        Canned::json(&fixture("get_health")),
+    );
+    let mut out = Terminal(Vec::new());
+    let mut err = Terminal(Vec::new());
+    let _code = run_with_client(
+        std::iter::once("profilarr").chain(args.iter().copied()),
+        Prebuilt::new(client(&upstream), env),
+        &mut out,
+        &mut err,
+        &mut &b""[..],
+    );
+    (out.0.contains(&0x1b), err.0.contains(&0x1b))
+}
+
 #[test]
-fn usage_errors_are_coloured_on_a_terminal_unless_no_color_is_set() {
-    for (env, coloured) in [
+fn help_errors_tables_and_logs_follow_the_same_colour_rules() {
+    let dumb = MapEnv::new().with("TERM", "dumb");
+    for (env, expected) in [
         (MapEnv::new(), true),
+        (MapEnv::new().with("TERM", "xterm-256color"), true),
         (MapEnv::new().with("NO_COLOR", "1"), false),
+        (MapEnv::new().with("CLICOLOR", "0"), false),
+        (dumb.clone(), false),
+        (dumb.with("CLICOLOR_FORCE", "1"), true),
     ] {
-        let mut out = Vec::new();
-        let mut err = Terminal(Vec::new());
-        let code = run_with_env(
-            ["profilarr", "no-such-command"],
-            &env,
+        assert_eq!(coloured(&["--help"], &env), (expected, false), "{env:?}");
+        assert_eq!(
+            coloured(&["no-such-command"], &env),
+            (false, expected),
+            "{env:?}"
+        );
+        assert_eq!(
+            coloured(&["-vvv", "health"], &env),
+            (expected, expected),
+            "{env:?}"
+        );
+    }
+}
+
+#[test]
+fn escape_sequences_in_the_data_never_reach_a_terminal_table_or_card() {
+    let name = "\u{1b}[31mred\u{1b}]0;title\u{7}";
+    let upstream = InMemory::new();
+    upstream.respond(
+        Method::GET,
+        "/api/v1/databases",
+        Canned::json(&fixture_with("list_databases", "/0/name", json!(name))),
+    );
+    upstream.respond(
+        Method::GET,
+        "/api/v1/databases/{id}",
+        Canned::json(&fixture_with("get_database", "/name", json!(name))),
+    );
+    for command in [&["databases", "list"][..], &["databases", "get", "7"]] {
+        let mut out = Terminal(Vec::new());
+        let code = run_with_client(
+            argv("table", command),
+            Prebuilt::new(client(&upstream), &MapEnv::new()),
             &mut out,
-            &mut err,
+            &mut Vec::new(),
             &mut &b""[..],
         );
-        assert_exit(code, ExitCode::from(2));
-        assert_eq!(err.0.contains(&0x1b), coloured);
+        assert_exit(code, ExitCode::SUCCESS);
+        let out = String::from_utf8(out.0).unwrap();
+        assert!(out.contains("red"), "{out:?}");
+        assert!(out.contains("\u{1b}[1m"), "styled by the CLI: {out:?}");
+        assert!(!out.contains("[31m"), "{out:?}");
+        assert!(!out.contains("title"), "{out:?}");
     }
 }
 
@@ -495,6 +553,81 @@ fn an_unwritable_stdout_keeps_the_job_id_and_the_exit_code_of_the_run() {
             format!("profilarr: injected output failure\nprofilarr: {message}\n")
         );
     }
+}
+
+#[test]
+fn a_write_without_a_usable_answer_says_how_to_check_before_retrying() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive = directory.path().join("backup-upload.tar.gz");
+    std::fs::write(&archive, b"archive").unwrap();
+    for (method, route, command, check) in [
+        (
+            Method::POST,
+            "/api/v1/databases",
+            &[
+                "databases",
+                "create",
+                "--name",
+                "Data",
+                "--repository-url",
+                "https://example.test/db",
+            ][..],
+            "`profilarr databases list`",
+        ),
+        (
+            Method::POST,
+            "/api/v1/databases/{id}/sync",
+            &["databases", "sync", "7"],
+            "`profilarr status`",
+        ),
+        (
+            Method::POST,
+            "/api/v1/backups",
+            &["backups", "create"],
+            "`profilarr status`",
+        ),
+        (
+            Method::POST,
+            "/api/v1/backups/upload",
+            &["backups", "upload", archive.to_str().unwrap()],
+            "`profilarr backups list`",
+        ),
+    ] {
+        for (status, unknown) in [
+            (StatusCode::BAD_GATEWAY, true),
+            (StatusCode::GATEWAY_TIMEOUT, true),
+            (StatusCode::INTERNAL_SERVER_ERROR, false),
+        ] {
+            let upstream = InMemory::new();
+            upstream.respond(method.clone(), route, Canned::status(status));
+            let (code, _, err) = run_json(command, &upstream);
+
+            assert_exit(code, ExitCode::FAILURE);
+            assert_eq!(err.contains(check), unknown, "{command:?} {status}: {err}");
+            assert_eq!(err.contains("before retrying"), unknown, "{err}");
+        }
+    }
+}
+
+#[test]
+fn man_pages_that_cannot_be_written_name_the_directory() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("file");
+    std::fs::write(&file, b"").unwrap();
+    let pages = file.join("man1");
+    let (code, _, err) = run_env(
+        &["profilarr", "man", pages.to_str().unwrap()],
+        &MapEnv::new(),
+    );
+    assert_exit(code, ExitCode::FAILURE);
+    let err = String::from_utf8(err).unwrap();
+    assert!(
+        err.starts_with(&format!(
+            "profilarr: could not write man pages to {}: ",
+            pages.display()
+        )),
+        "{err}"
+    );
 }
 
 #[test]

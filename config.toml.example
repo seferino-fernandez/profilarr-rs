@@ -27,12 +27,13 @@ base_url = "http://localhost:6868"
 # level = "info"
 
 [http]
-# Whole seconds allowed for each request, including its response body.
+# Whole seconds, above zero, allowed for each request, including its response
+# body.
 # Env: PROFILARR_HTTP_TIMEOUT_SECS. Default: 30.
 timeout_secs = 30
 
-# Whole seconds allowed for backup download, backup upload and database
-# creation, in place of timeout_secs.
+# Whole seconds, above zero, allowed for backup download, backup upload and
+# database creation, in place of timeout_secs.
 # Env: PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS. Default: 300.
 transfer_timeout_secs = 300
 

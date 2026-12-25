@@ -2,7 +2,7 @@
 source: crates/profilarr-cli/tests/it/render_snapshots.rs
 expression: "snapshot_text(&leaf, &ran.out)"
 ---
-Print Profilarr's served OpenAPI document. The MCP tool returns a summary of it instead of the whole document.
+Print Profilarr's served OpenAPI document: whole with `--output json`, as a list of its operations in the other formats. The MCP tool returns a summary of it instead of the whole document.
 
 Usage: profilarr system openapi [OPTIONS]
 

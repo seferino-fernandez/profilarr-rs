@@ -11,17 +11,18 @@
 use crate::BaseUrl;
 use crate::Result;
 use crate::client::{DEFAULT_BASE_URL, DEFAULT_TIMEOUT, DEFAULT_TRANSFER_TIMEOUT};
-use crate::env::{self, Env, SystemEnv, env_non_empty, env_parse};
+use crate::env::{self, Env, SystemEnv, env_non_empty, env_parse, env_text};
 use crate::error::{ConfigError, Error};
 use secrecy::ExposeSecret;
 use secrecy::SecretString;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use std::num::NonZeroU64;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
 
-const SECONDS: &str = "a whole number of seconds";
+const SECONDS: &str = "a whole number of seconds above zero";
 
 /// Configures the Profilarr API endpoint, credentials, logging, and timeouts.
 ///
@@ -60,7 +61,7 @@ pub struct LogConfig {
 
 /// Configures total-request and transfer timeouts.
 ///
-/// [`Config::load`] reads each limit as whole seconds from the `[http]` keys
+/// [`Config::load`] reads each limit as whole seconds above zero from the `[http]` keys
 /// `timeout_secs` and `transfer_timeout_secs`, or from
 /// `PROFILARR_HTTP_TIMEOUT_SECS` and `PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS`.
 /// Code that builds a [`Config`] directly can set any [`Duration`].
@@ -179,8 +180,8 @@ struct LogFile {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HttpFile {
-    timeout_secs: Option<u64>,
-    transfer_timeout_secs: Option<u64>,
+    timeout_secs: Option<NonZeroU64>,
+    transfer_timeout_secs: Option<NonZeroU64>,
 }
 
 impl Config {
@@ -205,8 +206,9 @@ impl Config {
     /// - [`ConfigError::Parse`] when the file is not valid TOML for the
     ///   expected shape, or `[log]` or `[http]` holds a key that does not
     ///   exist.
-    /// - [`ConfigError::InvalidEnv`] when a `PROFILARR_HTTP_*_TIMEOUT_SECS`
-    ///   variable is not a whole number of seconds.
+    /// - [`ConfigError::InvalidEnv`] when `PROFILARR_HTTP_TIMEOUT_SECS` or
+    ///   `PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS` is not a whole number of
+    ///   seconds above zero, or a variable that is read is not UTF-8.
     /// - [`ConfigError::ApiKeySourceConflict`] when the file sets both
     ///   `api_key` and `api_key_file` and no higher layer supplies the key.
     /// - [`ConfigError::SecretFile`] when the winning secret file cannot be
@@ -279,6 +281,9 @@ impl Config {
         overrides: ConfigOverrides,
         env: &impl Env,
     ) -> Result<(Self, X)> {
+        if overrides.config_path.is_none() {
+            env_text(env, env::CONFIG)?;
+        }
         let resolved = Self::resolve_config_path(overrides.config_path.as_deref(), env);
         Self::load_resolved(resolved, overrides, env)
     }
@@ -302,21 +307,21 @@ impl Config {
         } = file;
 
         let mut config = Config::default();
-        config.log.level = env_non_empty(env, env::LOG_LEVEL).or(log.level);
+        config.log.level = non_empty_text(env, env::LOG_LEVEL)?.or(log.level);
         if let Some(secs) = env_parse(env, env::HTTP_TIMEOUT_SECS, SECONDS)?.or(http.timeout_secs) {
-            config.http.timeout = Duration::from_secs(secs);
+            config.http.timeout = Duration::from_secs(secs.get());
         }
         if let Some(secs) =
             env_parse(env, env::HTTP_TRANSFER_TIMEOUT_SECS, SECONDS)?.or(http.transfer_timeout_secs)
         {
-            config.http.transfer_timeout = Duration::from_secs(secs);
+            config.http.transfer_timeout = Duration::from_secs(secs.get());
         }
         config.api_key = resolve_api_key(overrides.api_key, api_key, api_key_file, env)?;
         // Only the winning layer is validated, so a bad value a higher layer
         // overrides never fails the load.
         if let Some(url) = overrides.base_url {
             config.base_url = url;
-        } else if let Some(url) = env_non_empty(env, env::BASE_URL).or(base_url) {
+        } else if let Some(url) = non_empty_text(env, env::BASE_URL)?.or(base_url) {
             config.base_url = BaseUrl::parse(&url)?;
         }
         Ok((config, extension))
@@ -361,6 +366,11 @@ impl Config {
     }
 }
 
+/// Reads `key` as text, treating an empty value as unset.
+fn non_empty_text(env: &impl Env, key: &str) -> Result<Option<String>> {
+    Ok(env_text(env, key)?.filter(|value| !value.is_empty()))
+}
+
 /// Resolves the API key from the highest layer that supplies one.
 ///
 /// The order is the override, `PROFILARR_API_KEY`, `PROFILARR_API_KEY_FILE`,
@@ -375,9 +385,9 @@ fn resolve_api_key(
 ) -> Result<Option<SecretString>> {
     let (key, source) = if let Some(key) = override_key {
         (key, "--api-key")
-    } else if let Some(key) = env.get(env::API_KEY) {
+    } else if let Some(key) = env_text(env, env::API_KEY)? {
         (SecretString::from(key), env::API_KEY)
-    } else if let Some(path) = env.get(env::API_KEY_FILE) {
+    } else if let Some(path) = env_text(env, env::API_KEY_FILE)? {
         (
             read_secret_file(env::API_KEY_FILE, path)?,
             env::API_KEY_FILE,
@@ -814,6 +824,63 @@ mod tests {
     }
 
     #[test]
+    fn a_zero_timeout_in_the_file_is_an_error_with_its_place() {
+        for key in ["timeout_secs", "transfer_timeout_secs"] {
+            let error = failing_config(&format!("[http]\n{key} = 0\n"), &MapEnv::new());
+            let Error::Config(ConfigError::Parse { line, .. }) = error else {
+                panic!("{key}: {error:?}");
+            };
+            assert_eq!(line, 2, "{key}");
+        }
+    }
+
+    /// An environment holding `PROFILARR_*` variables that are not UTF-8.
+    struct NotUnicode(&'static str);
+
+    impl Env for NotUnicode {
+        fn get(&self, _key: &str) -> Option<String> {
+            None
+        }
+
+        fn is_not_unicode(&self, key: &str) -> bool {
+            key == self.0
+        }
+    }
+
+    #[test]
+    fn a_config_path_variable_that_is_not_utf_8_is_an_error_unless_a_path_is_given() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = write_config(&directory, "");
+        let env = NotUnicode(env::CONFIG);
+        let error = Config::load_with_env(ConfigOverrides::default(), &env).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "invalid PROFILARR_CONFIG: expected UTF-8 text"
+        );
+        Config::load_with_env(at(&path), &env).unwrap();
+    }
+
+    #[test]
+    fn a_variable_that_is_not_utf_8_is_an_error_naming_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = write_config(&directory, "");
+        for var in [
+            env::BASE_URL,
+            env::API_KEY,
+            env::API_KEY_FILE,
+            env::LOG_LEVEL,
+            env::HTTP_TIMEOUT_SECS,
+            env::HTTP_TRANSFER_TIMEOUT_SECS,
+        ] {
+            let error = Config::load_with_env(at(&path), &NotUnicode(var)).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("invalid {var}: expected UTF-8 text")
+            );
+        }
+    }
+
+    #[test]
     fn an_unknown_key_in_a_core_table_is_named_with_its_place() {
         for (text, key) in [
             ("[http]\ntimeout_sec = 5\n", "timeout_sec"),
@@ -867,7 +934,7 @@ mod tests {
     #[test]
     fn invalid_timeout_env_names_the_variable_but_not_the_value() {
         for var in [env::HTTP_TIMEOUT_SECS, env::HTTP_TRANSFER_TIMEOUT_SECS] {
-            for raw in ["abc", "-1", "1.5"] {
+            for raw in ["abc", "-1", "1.5", "0"] {
                 let error = failing_config("", &MapEnv::new().with(var, raw));
                 let message = error.to_string();
                 let Error::Config(ConfigError::InvalidEnv { var: reported, .. }) = &error else {
@@ -876,7 +943,7 @@ mod tests {
                 assert_eq!(reported, var);
                 assert_eq!(
                     message,
-                    format!("invalid {var}: expected a whole number of seconds")
+                    format!("invalid {var}: expected a whole number of seconds above zero")
                 );
                 assert!(!message.contains(raw), "{message}");
             }
