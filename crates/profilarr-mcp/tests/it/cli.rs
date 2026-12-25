@@ -14,13 +14,20 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 /// The binary with a cleared environment, so nothing from the developer's
-/// shell reaches it; coverage runs keep their profile output path.
+/// shell reaches it. Coverage runs keep their profile output path, and Windows
+/// keeps the variable its sockets need.
+fn spawnable() -> std::process::Command {
+    let kept = ["LLVM_PROFILE_FILE", "SystemRoot"]
+        .into_iter()
+        .filter_map(|name| Some((name, std::env::var_os(name)?)));
+    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin!("profilarr-mcp"));
+    command.env_clear().envs(kept);
+    command
+}
+
+/// [`spawnable`], to run to its end.
 fn profilarr_mcp() -> Command {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("profilarr-mcp"));
-    command
-        .env_clear()
-        .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|value| ("LLVM_PROFILE_FILE", value)));
-    command
+    Command::from_std(spawnable())
 }
 
 fn long_help() -> String {
@@ -287,9 +294,7 @@ fn a_session_that_does_not_open_with_a_request_fails_without_quoting_it() {
 #[test]
 fn stdio_initializes_lists_tools_and_exits_cleanly() {
     let (_directory, config) = config_file("");
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("profilarr-mcp"))
-        .env_clear()
-        .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|value| ("LLVM_PROFILE_FILE", value)))
+    let mut child = spawnable()
         .env("PROFILARR_CONFIG", &config)
         .arg("-vv")
         .stdin(Stdio::piped())
@@ -346,7 +351,7 @@ fn completions_generates_static_script() {
 fn completions_for_a_reader_that_is_gone_are_a_success() {
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
-    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin!("profilarr-mcp"))
+    let output = spawnable()
         .args(["completions", "bash"])
         .stdout(writer)
         .stderr(Stdio::piped())

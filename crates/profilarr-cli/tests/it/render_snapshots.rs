@@ -95,6 +95,9 @@ impl Case {
             assert_eq!(ran.err, note, "{}/{format}", self.name);
             let stdout = if scrub.is_empty() {
                 ran.out
+            } else if format == "json" {
+                // JSON escapes the backslashes of a Windows path.
+                ran.out.replace(&scrub.replace('\\', r"\\"), "")
             } else {
                 ran.out.replace(scrub, "")
             };

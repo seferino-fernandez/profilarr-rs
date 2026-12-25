@@ -1,1 +1,3 @@
+# Tests compare files byte for byte, so every checkout has the same line endings.
+* text=auto eol=lf
 Cargo.lock -diff

@@ -20,11 +20,13 @@ hygiene:
     ast-grep scan . .github
     ast-grep test
 
-# Lint with strict Clippy: every feature, default features, then profilarr-core without default features
+# Lint with strict Clippy: every feature, default features, profilarr-core without default features, then profilarr-catalog with each feature alone
 lint:
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
     cargo clippy --locked --workspace --all-targets -- -D warnings
     cargo clippy --locked -p profilarr-core --no-default-features -- -D warnings
+    cargo clippy --locked -p profilarr-catalog --no-default-features --features cli --all-targets -- -D warnings
+    cargo clippy --locked -p profilarr-catalog --no-default-features --features mcp --all-targets -- -D warnings
 
 # Run tests and doctests with default features, then with every feature
 test:

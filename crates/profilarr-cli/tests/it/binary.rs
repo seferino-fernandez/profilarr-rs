@@ -11,12 +11,14 @@ use crate::common::fixture;
 use crate::common::http::OneShot;
 
 /// The binary with a cleared environment, so nothing from the developer's
-/// shell reaches it; coverage runs keep their profile output path.
+/// shell reaches it. Coverage runs keep their profile output path, and Windows
+/// keeps the variable its sockets need.
 fn profilarr() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_profilarr"));
-    command
-        .env_clear()
-        .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|value| ("LLVM_PROFILE_FILE", value)));
+    command.env_clear();
+    for name in ["LLVM_PROFILE_FILE", "SystemRoot"] {
+        command.envs(std::env::var_os(name).map(|value| (name, value)));
+    }
     command
 }
 
