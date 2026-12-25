@@ -2,9 +2,12 @@
 
 use profilarr_core::Method;
 use profilarr_core::testing::{Canned, InMemory, RecordedBody, StatusCode};
+use profilarr_mcp::{ConfirmDestructive, McpConfig};
 use serde_json::{Value, json};
 
-use crate::common::{call_tool, canned, error_text, fixture, sent, structured, tools_for};
+use crate::common::{
+    call_tool, canned, error_text, fixture, sent, structured, tools_for, tools_with,
+};
 
 fn create_arguments() -> Value {
     json!({
@@ -138,7 +141,7 @@ async fn database_create_rejects_a_token_with_an_explicit_strategy_before_any_re
 }
 
 #[tokio::test]
-async fn an_undecodable_create_answer_says_to_list_before_retrying() {
+async fn an_undecodable_create_answer_says_how_to_check_before_retrying() {
     let upstream = InMemory::new();
     upstream.respond(
         Method::POST,
@@ -156,8 +159,89 @@ async fn an_undecodable_create_answer_says_to_list_before_retrying() {
     assert_eq!(
         error_text(&result),
         "failed to decode response from /api/v1/databases: expected ident at line 1 column 2; \
-         the request may have reached Profilarr; list before retrying"
+         the request may have reached Profilarr; check with profilarr_list_databases \
+         before retrying"
     );
+}
+
+#[tokio::test]
+async fn a_write_without_a_usable_answer_names_the_tool_to_check_with() {
+    let mcp = McpConfig {
+        confirm_destructive: ConfirmDestructive::Off,
+        ..McpConfig::default()
+    };
+    for (tool, arguments, method, route, check) in [
+        (
+            "profilarr_create_database",
+            create_arguments(),
+            Method::POST,
+            "/api/v1/databases",
+            Some("check with profilarr_list_databases"),
+        ),
+        (
+            "profilarr_update_database",
+            json!({"id": 7, "name": "Main"}),
+            Method::PATCH,
+            "/api/v1/databases/{id}",
+            Some("check with profilarr_get_database"),
+        ),
+        (
+            "profilarr_delete_database",
+            json!({"id": 7}),
+            Method::DELETE,
+            "/api/v1/databases/{id}",
+            Some("check with profilarr_list_databases"),
+        ),
+        (
+            "profilarr_sync_database",
+            json!({"id": 7}),
+            Method::POST,
+            "/api/v1/databases/{id}/sync",
+            Some("check last_synced_at with profilarr_get_database"),
+        ),
+        (
+            "profilarr_create_backup",
+            json!({}),
+            Method::POST,
+            "/api/v1/backups",
+            Some("check with profilarr_list_backups"),
+        ),
+        (
+            "profilarr_delete_backup",
+            json!({"filename": "backup-1.tar.gz"}),
+            Method::DELETE,
+            "/api/v1/backups/{filename}",
+            Some("check with profilarr_list_backups"),
+        ),
+        (
+            "profilarr_update_backup_settings",
+            json!({"retention_days": 7}),
+            Method::PATCH,
+            "/api/v1/backups/settings",
+            Some("check with profilarr_get_backup_settings"),
+        ),
+        (
+            "profilarr_get_announcement",
+            json!({"id": "first"}),
+            Method::GET,
+            "/api/v1/announcements/{id}",
+            None,
+        ),
+    ] {
+        let upstream = InMemory::new();
+        upstream.respond(method, route, Canned::status(StatusCode::BAD_GATEWAY));
+
+        let result = call_tool(&tools_with(&upstream, &mcp), tool, arguments).await;
+
+        let hint = check.map_or_else(String::new, |check| {
+            format!("; the request may have reached Profilarr; {check} before retrying")
+        });
+        assert_eq!(
+            error_text(&result),
+            format!("Profilarr rejected the request (HTTP 502){hint}"),
+            "{tool}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -276,11 +360,11 @@ async fn a_result_over_the_budget_becomes_a_response_too_large_error() {
         "/api/v1/backups",
         canned(200, &fixture("list_backups")),
     );
-    let tools = crate::common::tools_with(
+    let tools = tools_with(
         &upstream,
-        &profilarr_mcp::McpConfig {
+        &McpConfig {
             max_response_bytes: 300,
-            ..profilarr_mcp::McpConfig::default()
+            ..McpConfig::default()
         },
     );
 

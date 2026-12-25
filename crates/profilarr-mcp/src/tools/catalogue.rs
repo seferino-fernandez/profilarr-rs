@@ -79,7 +79,7 @@ fn entry<O: McpOperation>(mut tool: Tool) -> ToolEntry {
 /// runs it.
 fn prepare<O: McpOperation>(tools: &AppTools, arguments: Value) -> Result<ToolFuture<'_>, String> {
     let (params, shape) = O::params(decode::<O::Args>(arguments)?);
-    O::check(&params).map_err(|error| error_text(&error, O::SPEC.policy))?;
+    O::check(&params).map_err(|error| error_text(&error, O::RETRY_CHECK))?;
     Ok(Box::pin(async move {
         match O::handle_tool(&tools.0.client, (params, shape)).await {
             Ok(result) => serde_json::to_value(result).map_or_else(
@@ -89,7 +89,7 @@ fn prepare<O: McpOperation>(tools: &AppTools, arguments: Value) -> Result<ToolFu
                 },
                 CallToolResult::structured,
             ),
-            Err(error) => tool_error(error_text(&error, O::SPEC.policy)),
+            Err(error) => tool_error(error_text(&error, O::RETRY_CHECK)),
         }
     }))
 }

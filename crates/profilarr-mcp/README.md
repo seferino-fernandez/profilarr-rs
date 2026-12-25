@@ -82,7 +82,9 @@ whose `arguments` are not an object, is a protocol error. The text says what
 failed, with everything Profilarr said about it as it sent it; an error response
 over 8 KiB is cut there. When a write may have taken effect without a usable
 answer (a timeout, a gateway's 502 or 504, or a response that could not be
-decoded), the text says to list before retrying.
+decoded), the text names the tool to check with before retrying. Only
+`profilarr_get_announcement`, which marks the announcement read, has nothing to
+check.
 
 ## Transport
 

@@ -20,6 +20,11 @@ pub trait McpOperation: Operation {
     /// The structured tool result; always a JSON object.
     type Result: Serialize + JsonSchema + Send;
 
+    /// How to find out whether the tool took effect after an error that leaves
+    /// it open, such as `check with profilarr_list_databases`; none for a read
+    /// and for a write with nothing to check.
+    const RETRY_CHECK: Option<&'static str> = None;
+
     /// Splits the arguments into the operation's parameters and the shape
     /// of its result.
     fn params(args: Self::Args) -> (Self::Params, Self::Shape);
