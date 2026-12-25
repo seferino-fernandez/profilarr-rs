@@ -8,7 +8,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 #[cfg(unix)]
 use std::{
+    ffi::OsStr,
     net::TcpListener,
+    os::unix::ffi::OsStrExt as _,
     process::{Child, Output},
 };
 
@@ -117,9 +119,6 @@ fn an_http_server_needs_no_system_root_certificates() {
 #[cfg(unix)]
 #[test]
 fn a_variable_that_is_not_utf_8_is_an_error() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt as _;
-
     let directory = tempfile::tempdir().unwrap();
     let output = profilarr_in(directory.path())
         .env("PROFILARR_API_KEY", OsStr::from_bytes(b"key-\xff"))
@@ -130,6 +129,24 @@ fn a_variable_that_is_not_utf_8_is_an_error() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         "profilarr: invalid PROFILARR_API_KEY: expected UTF-8 text\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rust_log_that_is_not_utf_8_warns_and_is_ignored() {
+    let server = healthy_server();
+    let directory = tempfile::tempdir().unwrap();
+    let output = profilarr_in(directory.path())
+        .env("PROFILARR_BASE_URL", server.url())
+        .env("RUST_LOG", OsStr::from_bytes(b"trace\xff"))
+        .arg("health")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "profilarr: warning: RUST_LOG is not a valid log filter and is ignored\n"
     );
 }
 

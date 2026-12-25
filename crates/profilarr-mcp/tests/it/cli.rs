@@ -2,10 +2,14 @@
 //! only the process has (startup, completion hooks, man pages and the stdio
 //! transport) through the real binary with a cleared environment.
 
+#[cfg(unix)]
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::time::Duration;
 
 use assert_cmd::Command;
@@ -145,16 +149,34 @@ fn an_invalid_rust_log_warns_once_and_a_blank_one_counts_as_unset() {
     }
 }
 
+#[cfg(unix)]
 #[test]
-fn logs_to_a_pipe_carry_no_escape_bytes() {
+fn a_rust_log_that_is_not_utf_8_warns_and_is_ignored() {
     let (_directory, config) = config_file("");
-    let output = run_with_config(&config, &[]).get_output().clone();
-    assert_ne!(output.stderr, [] as [u8; 0]);
-    assert!(
-        !output.stderr.contains(&0x1b),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    profilarr_mcp()
+        .env("PROFILARR_CONFIG", &config)
+        .env("RUST_LOG", OsStr::from_bytes(b"off\xff"))
+        .write_stdin("")
+        .timeout(Duration::from_secs(30))
+        .assert()
+        .stderr(contains("RUST_LOG is not a valid log filter").count(1))
+        .stderr(contains("profilarr-mcp starting"));
+}
+
+#[test]
+fn logs_to_a_pipe_are_coloured_only_on_request() {
+    let (_directory, config) = config_file("");
+    let force = ("CLICOLOR_FORCE", "1");
+    for (env, coloured) in [
+        (&[][..], false),
+        (&[force][..], true),
+        (&[force, ("NO_COLOR", "1")][..], false),
+    ] {
+        let output = run_with_config(&config, env).get_output().clone();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains("starting"), "{env:?}: {stderr}");
+        assert_eq!(stderr.contains('\u{1b}'), coloured, "{env:?}: {stderr}");
+    }
 }
 
 /// The levels count from the default, `info`.
@@ -289,37 +311,68 @@ fn a_session_that_does_not_open_with_a_request_fails_without_quoting_it() {
         .stderr("profilarr-mcp: the client's first message was not a request\n");
 }
 
+/// The real binary, serving a client that sends one message at a time.
+struct Session {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    _directory: TempDir,
+}
+
+impl Session {
+    /// Starts the server with an empty config file and the flag `verbosity`.
+    fn start(verbosity: &str) -> Self {
+        let (directory, config) = config_file("");
+        let mut child = spawnable()
+            .env("PROFILARR_CONFIG", &config)
+            .env("NO_COLOR", "1")
+            .arg(verbosity)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        Self {
+            stdin: child.stdin.take().unwrap(),
+            stdout: BufReader::new(child.stdout.take().unwrap()),
+            child,
+            _directory: directory,
+        }
+    }
+
+    /// Sends `messages` and reads the one message the last of them gets.
+    fn exchange(&mut self, messages: &[Value]) -> Value {
+        for message in messages {
+            writeln!(self.stdin, "{message}").unwrap();
+        }
+        let mut line = String::new();
+        self.stdout.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    /// Closes stdin, checks that the server then exits cleanly, and returns
+    /// what it logged.
+    fn end(self) -> String {
+        drop(self.stdin);
+        let output = self.child.wait_with_output().unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{:?}: {stderr}", output.status);
+        stderr
+    }
+}
+
 /// The real binary starts without an upstream or an API key, answers
 /// `initialize` and `tools/list`, and exits cleanly when stdin closes.
 #[test]
 fn stdio_initializes_lists_tools_and_exits_cleanly() {
-    let (_directory, config) = config_file("");
-    let mut child = spawnable()
-        .env("PROFILARR_CONFIG", &config)
-        .arg("-vv")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let mut stdout = BufReader::new(child.stdout.take().unwrap());
-    // Sends `messages` and reads the one response the last of them gets.
-    let mut exchange = |messages: &[Value]| {
-        for message in messages {
-            writeln!(stdin, "{message}").unwrap();
-        }
-        let mut line = String::new();
-        stdout.read_line(&mut line).unwrap();
-        serde_json::from_str::<Value>(&line).unwrap()
-    };
+    let mut session = Session::start("-vv");
 
-    let initialized = exchange(&[initialize()]);
+    let initialized = session.exchange(&[initialize()]);
     assert_eq!(
         initialized["result"]["serverInfo"]["name"], "profilarr-mcp",
         "{initialized}"
     );
-    let listed = exchange(&[
+    let listed = session.exchange(&[
         json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
     ]);
@@ -330,12 +383,85 @@ fn stdio_initializes_lists_tools_and_exits_cleanly() {
         "{listed}"
     );
 
-    drop(exchange);
-    drop(stdin);
-    let output = child.wait_with_output().unwrap();
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(output.status.success(), "{:?}: {stderr}", output.status);
+    let stderr = session.end();
     assert!(stderr.contains("profilarr-mcp starting"), "{stderr}");
+}
+
+#[test]
+fn an_unknown_tool_is_logged_by_its_quoted_shortened_name() {
+    let mut session = Session::start("-v");
+    session.exchange(&[initialize()]);
+    let name = format!("no_such_tool\n{}", "x".repeat(200));
+
+    let refused = session.exchange(&[
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name}}),
+    ]);
+
+    assert_eq!(refused["error"]["message"], "tool not found", "{refused}");
+    let logged = format!("tool=\"no_such_tool\\n{}…\"", "x".repeat(87));
+    let stderr = session.end();
+    assert!(stderr.contains(&logged), "{stderr}");
+}
+
+/// A call to a destructive tool, with `extra` parameters.
+fn delete_database_call(extra: &Value) -> Value {
+    let mut call = json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "profilarr_delete_database", "arguments": {"id": 7}}
+    });
+    call["params"]
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    call
+}
+
+#[test]
+fn a_prompt_answered_with_an_error_is_logged_without_quoting_the_client() {
+    let mut session = Session::start("-v");
+    let mut opening = initialize();
+    opening["params"]["capabilities"] = json!({"elicitation": {"form": {}}});
+    session.exchange(&[opening]);
+    let prompt = session.exchange(&[
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        delete_database_call(&json!({})),
+    ]);
+    assert_eq!(prompt["method"], "elicitation/create", "{prompt}");
+
+    let refused = session.exchange(&[json!({
+        "jsonrpc": "2.0", "id": prompt["id"],
+        "error": {"code": -32603, "message": "client-sentinel"}
+    })]);
+
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    let stderr = session.end();
+    assert!(
+        stderr.contains("a confirmation was not answered kind=\"error answer\""),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("client-sentinel"), "{stderr}");
+}
+
+#[test]
+fn a_confirmation_that_does_not_open_is_logged() {
+    let mut session = Session::start("-v");
+
+    let refused = session.exchange(&[delete_database_call(&json!({
+        "requestState": "not sealed here",
+        "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {"name": "smoke", "version": "0"},
+            "io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}}
+        }
+    }))]);
+
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    let stderr = session.end();
+    assert!(
+        stderr.contains("a confirmation state does not open"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -361,6 +487,23 @@ fn completions_for_a_reader_that_is_gone_are_a_success() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stderr, [] as [u8; 0]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn completions_that_cannot_be_written_exit_1() {
+    let full = std::fs::File::options()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let output = spawnable()
+        .args(["completions", "bash"])
+        .stdout(full)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("No space left on device"), "{stderr}");
 }
 
 #[test]

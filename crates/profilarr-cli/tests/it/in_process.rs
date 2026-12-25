@@ -42,15 +42,20 @@ fn an_upstream_error_reaches_stderr_with_nothing_on_stdout() {
 }
 
 #[test]
-fn an_upload_name_is_checked_before_config_loads() {
+fn arguments_that_cannot_work_are_refused_before_config_loads() {
     let directory = tempfile::tempdir().unwrap();
     let missing = directory.path().join("missing.toml");
     let env = MapEnv::new().with("PROFILARR_CONFIG", missing.display().to_string());
-    let ran = run_env(&["backups", "upload", "archive.zip"], &env);
-    ran.assert_code(2);
-    assert_eq!(ran.out, "");
-    assert!(ran.err.contains(".tar.gz"), "{}", ran.err);
-    assert!(!ran.err.contains("missing.toml"), "{}", ran.err);
+    for (command, reason) in [
+        (["backups", "upload", "archive.zip"], ".tar.gz"),
+        (["databases", "update", "7"], "at least one field"),
+    ] {
+        let ran = run_env(&command, &env);
+        ran.assert_code(2);
+        assert_eq!(ran.out, "");
+        assert!(ran.err.contains(reason), "{}", ran.err);
+        assert!(!ran.err.contains("missing.toml"), "{}", ran.err);
+    }
 }
 
 #[test]
