@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use profilarr_cli::{Input, Output, Prebuilt, run_with_client, run_with_env};
 use profilarr_core::Method;
 use profilarr_core::env::MapEnv;
-use profilarr_core::testing::{Canned, InMemory};
+use profilarr_core::testing::{Canned, InMemory, StatusCode};
 use serde_json::{Value, json};
 
 use crate::common::{client, env, fixture, fixture_with};
@@ -295,7 +295,7 @@ fn write_upstream() -> InMemory {
     upstream.respond(
         Method::DELETE,
         "/api/v1/databases/{id}",
-        Canned::status(profilarr_core::testing::StatusCode::NO_CONTENT),
+        Canned::status(StatusCode::NO_CONTENT),
     );
     upstream
 }
@@ -388,6 +388,161 @@ fn every_write_prints_its_receipt_and_queued_writes_exit_4() {
     }
 }
 
+/// Runs `backups create --wait` over an upstream answering every poll of
+/// job 44 with `poll`.
+fn waited_backup(poll: Canned, timeout: &str) -> (ExitCode, Vec<u8>, String) {
+    let upstream = InMemory::new();
+    upstream.respond(
+        Method::POST,
+        "/api/v1/backups",
+        Canned::json(&fixture("create_backup")),
+    );
+    upstream.respond(Method::GET, "/api/v1/jobs/{id}", poll);
+    run_json(
+        &["backups", "create", "--wait", "--timeout", timeout],
+        &upstream,
+    )
+}
+
+/// The receipt of a queued backup whose job is 44.
+fn queued_backup() -> Value {
+    json!({"operation": "create", "jobIds": [44], "count": 1, "queued": true})
+}
+
+#[test]
+fn a_wait_that_cannot_read_the_job_prints_the_queued_receipt_and_exits_4() {
+    let (code, out, err) = waited_backup(
+        Canned::status(StatusCode::BAD_GATEWAY).with_json(&json!({"message": "restarting"})),
+        "5",
+    );
+
+    assert_exit(code, ExitCode::from(4));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out).unwrap(),
+        queued_backup()
+    );
+    assert_eq!(
+        err,
+        "profilarr: Profilarr rejected the request (HTTP 502): restarting\n  \
+         job 44 may still be running; follow it with `profilarr jobs wait 44`\n"
+    );
+}
+
+#[test]
+fn a_wait_that_times_out_prints_the_queued_receipt_and_exits_4() {
+    let (code, out, err) = waited_backup(
+        Canned::json(&fixture_with("get_job", "/status", json!("running"))),
+        "1",
+    );
+
+    assert_exit(code, ExitCode::from(4));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out).unwrap(),
+        queued_backup()
+    );
+    assert_eq!(
+        err,
+        "profilarr: timed out waiting 1s for job 44\n  \
+         job 44 may still be running; follow it with `profilarr jobs wait 44`\n"
+    );
+}
+
+#[test]
+fn a_wait_whose_job_did_not_succeed_exits_1_without_a_receipt() {
+    for (status, message) in [
+        ("failed", "job 44 failed: "),
+        ("cancelled", "job 44 was cancelled"),
+    ] {
+        let (code, out, err) = waited_backup(
+            Canned::json(&fixture_with("get_job", "/status", json!(status))),
+            "5",
+        );
+
+        assert_exit(code, ExitCode::FAILURE);
+        assert_eq!(out, [] as [u8; 0], "{status}");
+        assert!(err.starts_with(&format!("profilarr: {message}")), "{err}");
+    }
+}
+
+#[test]
+fn an_unwritable_stdout_keeps_the_job_id_and_the_exit_code_of_the_run() {
+    for (command, expected, message) in [
+        (
+            &["backups", "create"][..],
+            4,
+            "job 44 is queued; follow it with `profilarr jobs wait 44`",
+        ),
+        (&["health"], 3, "Profilarr reports status unhealthy"),
+    ] {
+        let upstream = write_upstream();
+        upstream.respond(
+            Method::GET,
+            "/api/v1/health",
+            Canned::json(&fixture("get_health.unhealthy")),
+        );
+        let mut err = Vec::new();
+        let code = run_with_client(
+            argv("json", command),
+            Prebuilt::new(client(&upstream), &env()),
+            &mut FailingOutput(io::ErrorKind::StorageFull),
+            &mut err,
+            &mut &b""[..],
+        );
+
+        assert_exit(code, ExitCode::from(expected));
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            format!("profilarr: injected output failure\nprofilarr: {message}\n")
+        );
+    }
+}
+
+#[test]
+fn a_control_character_in_a_name_or_id_is_a_usage_error_before_any_request() {
+    for command in [
+        &["backups", "delete", "backup-a\t.tar.gz", "--yes"][..],
+        &["announcements", "get", ".\t."],
+        &["announcements", "get", "a\u{7f}"],
+    ] {
+        let upstream = InMemory::new();
+        let (code, out, err) = run_json(command, &upstream);
+
+        assert_exit(code, ExitCode::from(2));
+        assert_eq!(out, [] as [u8; 0], "{command:?}");
+        assert!(err.contains("control characters"), "{command:?}: {err}");
+        assert_eq!(upstream.requests(), [], "{command:?}");
+    }
+}
+
+#[test]
+fn a_blank_token_is_a_usage_error_before_any_request() {
+    for blank in ["", " \t"] {
+        for command in [
+            &[
+                "databases",
+                "create",
+                "--name",
+                "Data",
+                "--repository-url",
+                "https://example.test/db",
+                "--pat",
+                blank,
+            ][..],
+            &["databases", "update", "7", "--pat", blank],
+        ] {
+            let upstream = write_upstream();
+            let (code, _, err) = run_json(command, &upstream);
+
+            assert_exit(code, ExitCode::from(2));
+            assert_eq!(
+                err,
+                "profilarr: invalid personal_access_token: must not be blank\n"
+            );
+            assert_eq!(upstream.requests(), [], "{command:?}");
+        }
+    }
+}
+
 #[test]
 fn the_receipt_keeps_its_key_order() {
     let (_, out, _) = run_json(&["databases", "delete", "3", "--yes"], &write_upstream());
@@ -442,7 +597,7 @@ fn an_api_error_adds_the_upstream_message_once() {
     upstream.respond(
         Method::POST,
         "/api/v1/databases",
-        Canned::status(profilarr_core::testing::StatusCode::BAD_REQUEST)
+        Canned::status(StatusCode::BAD_REQUEST)
             .with_json(&json!({"message": "repository URL is not reachable"})),
     );
     let (code, _, err) = run_json(

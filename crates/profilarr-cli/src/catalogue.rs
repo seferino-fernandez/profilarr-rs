@@ -7,8 +7,8 @@ use std::pin::Pin;
 use clap::{ArgMatches, Args, Command, FromArgMatches};
 use profilarr_catalog::cli::{CliOperation, GROUPS, Report, Touched};
 use profilarr_catalog::{Operation, Policy, Visitor, visit};
-use profilarr_core::ProfilarrClient;
 use profilarr_core::models::DatabaseId;
+use profilarr_core::{Error, ProfilarrClient};
 
 use crate::error::CliError;
 use crate::outcome::Outcome;
@@ -92,10 +92,15 @@ async fn run<O: CliOperation>(
                 job_id.ok_or_else(|| CliError::runtime("Profilarr did not return the job id"))?;
             let receipt = Receipt::ids(operation, Noun::JOB, [job_id.get()]);
             match wait {
-                Some(options) => {
-                    client.jobs().wait(job_id, options).await?;
-                    Ok(Outcome::receipt(receipt))
-                }
+                Some(options) => match client.jobs().wait(job_id, options).await {
+                    Ok(_job) => Ok(Outcome::receipt(receipt)),
+                    Err(error @ (Error::JobFailed { .. } | Error::JobCancelled { .. })) => {
+                        Err(CliError::from(error))
+                    }
+                    // The wait ended, not the job.
+                    Err(error) => Ok(Outcome::receipt(receipt.queued())
+                        .failing(CliError::job_unsettled(job_id, &error))),
+                },
                 None => {
                     Ok(Outcome::receipt(receipt.queued()).failing(CliError::job_queued(job_id)))
                 }

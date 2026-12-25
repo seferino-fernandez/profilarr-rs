@@ -81,13 +81,14 @@ print a receipt such as
 `system openapi` lists its operations in table and CSV. Logs go to stderr so JSON and
 CSV stdout remain safe to pipe. The exit codes are 0 success, 1 runtime
 failure, 2 usage error, 3 `health` reporting `unhealthy`, and 4 work still
-queued.
+queued, including a `--wait` that timed out or could not read the job.
 
 Configuration defaults to `~/.config/profilarr/config.toml`; override it with
 `--config` or `PROFILARR_CONFIG`. Credentials resolve from CLI flags,
 `PROFILARR_*` environment variables, `PROFILARR_*_FILE` secret files, config,
 then defaults. Prefer environment or config credentials over `--api-key` to
-avoid process-list exposure.
+avoid process-list exposure; `databases create --pat` and
+`databases update --pat` show their token there too.
 
 HTTP timeouts come from config or the environment; there are no CLI flags for
 them (`--timeout` bounds job waiting):

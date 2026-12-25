@@ -259,12 +259,17 @@ for every command.
 | `1` | Runtime failure: configuration, transport, authentication or API error, or a failed or cancelled job |
 | `2` | Usage error: unknown command, a group without a verb, missing or invalid argument, input rejected before any request, or a destructive command without a terminal or `--yes` |
 | `3` | A check reported failure: `health` found Profilarr `unhealthy` (the report is still printed) |
-| `4` | Queued: `databases sync` or `backups create` without `--wait`, or a job wait that timed out while the job is still queued or running |
+| `4` | Queued: `databases sync` or `backups create` without `--wait`, a job wait that timed out while the job is still queued or running, or a `--wait` that could not read the job's status |
 
 Errors print as `profilarr: <message>` on stderr, with everything Profilarr said
 about the failure as it sent it, then each further cause on its own indented
 line, never repeating one. Line breaks in Profilarr's text print as spaces, and
 an error response over 8 KiB is cut there.
+
+A `--wait` that ends before its job does still prints the receipt, with
+`queued` set to `true`, and names the job on stderr. When stdout cannot be
+written, for example on a full disk, that is reported first and codes `3` and
+`4` are kept.
 
 ### Shell completions
 
@@ -376,7 +381,9 @@ The config file is `--config <path>`, else `PROFILARR_CONFIG`, else
 winning API key source is read, so a lower layer's secret file is never opened.
 A winning source that is set but empty or whitespace-only, such as
 `PROFILARR_API_KEY=""` or an empty secret file, is an error naming that source;
-it never falls through to a lower layer. Configuration errors name the file,
+it never falls through to a lower layer. An unknown key inside `[log]`,
+`[http]` or `[mcp]` is an error, so a misspelled setting is never skipped; an
+unknown top-level name is ignored. Configuration errors name the file,
 line and column or the variable, but never quote a configured value.
 `base_url` must be an `http` or `https` URL without user information; its
 query and fragment are dropped and any path prefix is kept. A `localhost` or

@@ -381,6 +381,36 @@ async fn off_skips_legacy_elicitation() {
 }
 
 #[tokio::test]
+async fn a_call_cancelled_during_its_prompt_never_runs_even_if_then_accepted() {
+    let upstream = upstream();
+    let tools = tools_in(&upstream, ConfirmDestructive::Auto);
+    let mut connection = McpConnection::open(tools);
+    connection
+        .initialize(HANDSHAKE_2025_06_18, json!({"elicitation": {"form": {}}}))
+        .await;
+    let call = connection
+        .start("tools/call", serde_json::to_value(delete()).unwrap())
+        .await;
+    let prompt = connection.next().await;
+    assert_eq!(prompt["method"], "elicitation/create", "{prompt}");
+
+    connection
+        .notify(json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": {"requestId": call, "reason": "changed my mind"}
+        }))
+        .await;
+    connection
+        .notify(json!({"jsonrpc": "2.0", "id": prompt["id"], "result": accept()}))
+        .await;
+    // The server has read the cancellation and the answer once it lists tools.
+    connection.request("tools/list", json!({})).await;
+
+    assert_eq!(sent(&upstream), Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn malformed_arguments_are_rejected_before_legacy_elicitation() {
     let upstream = upstream();
     let tools = tools_in(&upstream, ConfirmDestructive::Require);

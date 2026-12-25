@@ -628,24 +628,21 @@ async fn database_create_rejects_pat_with_explicit_strategy_before_network_io() 
         ConflictStrategy::Align,
         ConflictStrategy::Ask,
     ] {
-        // An empty token counts as supplied, so it is rejected the same way.
-        for pat in ["test-pat", ""] {
-            let mut input = CreateDatabaseInput::new("DB", "https://example.test/database.git");
-            input.personal_access_token = Some(SecretString::from(pat));
-            input.git_user_name = Some("Operator".to_string());
-            input.git_user_email = Some("operator@example.test".to_string());
-            input.conflict_strategy = Some(strategy);
-            let error = client.databases().create(&input).await.unwrap_err();
-            assert!(matches!(
-                error,
-                Error::InvalidInput {
-                    field: "conflict_strategy",
-                    ..
-                }
-            ));
-            assert!(error.to_string().contains("requires local_ops_enabled"));
-            assert!(!error.to_string().contains("test-pat"));
-        }
+        let mut input = CreateDatabaseInput::new("DB", "https://example.test/database.git");
+        input.personal_access_token = Some(SecretString::from("test-pat"));
+        input.git_user_name = Some("Operator".to_string());
+        input.git_user_email = Some("operator@example.test".to_string());
+        input.conflict_strategy = Some(strategy);
+        let error = client.databases().create(&input).await.unwrap_err();
+        assert!(matches!(
+            error,
+            Error::InvalidInput {
+                field: "conflict_strategy",
+                ..
+            }
+        ));
+        assert!(error.to_string().contains("requires local_ops_enabled"));
+        assert!(!error.to_string().contains("test-pat"));
     }
     assert_eq!(upstream.requests(), []);
 }

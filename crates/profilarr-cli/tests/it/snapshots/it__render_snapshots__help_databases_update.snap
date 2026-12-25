@@ -15,7 +15,9 @@ Options:
           Replacement display name
 
       --pat <PERSONAL_ACCESS_TOKEN>
-          Replacement GitHub personal access token
+          Replacement GitHub personal access token; needs a Git author name or email in the same update
+          
+          A token on the command line shows in process listings such as `ps`.
 
       --git-user-name <GIT_USER_NAME>
           Replacement Git author name
@@ -32,12 +34,12 @@ Options:
           [possible values: true, false]
 
       --local-ops-enabled <LOCAL_OPS_ENABLED>
-          Replacement local-operations state
+          Replacement local-operations state; enabling it needs a personal access token in the same update
           
           [possible values: true, false]
 
       --conflict-strategy <CONFLICT_STRATEGY>
-          Replacement conflict policy
+          Replacement conflict policy; with a personal access token it also needs local operations enabled in the same update
           
           [possible values: override, align, ask]
 

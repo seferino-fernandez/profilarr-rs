@@ -59,7 +59,7 @@ impl ServerHandler for AppTools {
                 }
                 Ok(Admitted::ConfirmMrtr(input_required)) => input_required.into(),
                 Ok(Admitted::ConfirmLegacy { tool_name, call }) => {
-                    match elicit_legacy(&context.peer, &tool_name).await {
+                    match elicit_legacy(&context, &tool_name).await {
                         Ok(()) => {
                             enforce_response_budget(call.await, self.max_response_bytes).into()
                         }

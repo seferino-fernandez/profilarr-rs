@@ -151,6 +151,9 @@ pub enum ConfigPathSource {
 }
 
 /// On-disk TOML shape. All fields optional; missing fields use defaults.
+///
+/// Top-level names it does not know are ignored, because an extension can own
+/// them; an unknown key inside `[log]` or `[http]` is an error.
 #[derive(Debug, Default, Deserialize)]
 struct ConfigFile {
     base_url: Option<String>,
@@ -168,11 +171,13 @@ struct ConfigFile {
 struct NoExtension {}
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LogFile {
     level: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct HttpFile {
     timeout_secs: Option<u64>,
     transfer_timeout_secs: Option<u64>,
@@ -198,7 +203,8 @@ impl Config {
     ///   `PROFILARR_CONFIG` does not exist, and [`ConfigError::Read`] when the
     ///   configuration file cannot be read.
     /// - [`ConfigError::Parse`] when the file is not valid TOML for the
-    ///   expected shape.
+    ///   expected shape, or `[log]` or `[http]` holds a key that does not
+    ///   exist.
     /// - [`ConfigError::InvalidEnv`] when a `PROFILARR_HTTP_*_TIMEOUT_SECS`
     ///   variable is not a whole number of seconds.
     /// - [`ConfigError::ApiKeySourceConflict`] when the file sets both
@@ -229,8 +235,9 @@ impl Config {
     ///
     /// `X` is decoded from the same TOML document as the core fields, so a caller
     /// can own a table such as `[mcp]` without reading the file a second time.
-    /// The core fields ignore the keys core does not name, and `X` ignores the keys
-    /// `X` does not name. Precedence and environment layering are the same as
+    /// A top-level name that neither knows is ignored. An unknown key inside `[log]`
+    /// or `[http]` is an error; `X` decides the same for its own tables, for example
+    /// with `#[serde(deny_unknown_fields)]`. Precedence and environment layering are the same as
     /// [`Config::load_with_env`]. When no file is found at a default location,
     /// `X::default()` is returned with the default configuration.
     ///
@@ -414,7 +421,7 @@ fn parse_config_document<X: DeserializeOwned>(path: &Path, text: &str) -> Result
             path: path.to_path_buf(),
             line,
             column,
-            message: mask_quoted_values(error.message()),
+            message: publishable(error.message()),
         })
     };
     let table = toml::de::DeTable::parse(text).map_err(|error| parse_error(&error))?;
@@ -433,6 +440,17 @@ fn line_and_column(text: &str, offset: usize) -> (usize, usize) {
     let line = before.split('\n').count();
     let current_line = before.rsplit('\n').next().unwrap_or(before);
     (line, current_line.chars().count().saturating_add(1))
+}
+
+/// Returns a parser message that is safe to show: an unknown key is named,
+/// since that message quotes only key names, and every other quoted text is
+/// masked.
+fn publishable(message: &str) -> String {
+    if message.starts_with("unknown field `") {
+        message.to_string()
+    } else {
+        mask_quoted_values(message)
+    }
 }
 
 /// Replaces the content of every `"..."` and `` `...` `` span with `********`.
@@ -793,6 +811,29 @@ mod tests {
             panic!("{error:?}");
         };
         assert_eq!((line, column), (3, 16));
+    }
+
+    #[test]
+    fn an_unknown_key_in_a_core_table_is_named_with_its_place() {
+        for (text, key) in [
+            ("[http]\ntimeout_sec = 5\n", "timeout_sec"),
+            ("[log]\nlevels = \"debug\"\n", "levels"),
+        ] {
+            let message = failing_config(text, &MapEnv::new()).to_string();
+            assert!(
+                message.contains(&format!("line 2, column 1: unknown field `{key}`")),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_names_outside_the_core_tables_are_ignored() {
+        let config = load(
+            "basee_url = \"x\"\n[htp]\ntimeout_secs = 5\n[http]\ntimeout_secs = 7\n",
+            &MapEnv::new(),
+        );
+        assert_eq!(config.http.timeout, Duration::from_secs(7));
     }
 
     #[test]

@@ -48,6 +48,16 @@ impl CliError {
         )))
     }
 
+    /// The run queued job `job_id` and stopped waiting for it because of
+    /// `error`, so whether the job finished is not known.
+    pub(crate) fn job_unsettled(job_id: impl fmt::Display, error: &Error) -> Self {
+        let mut report = Report::from(error);
+        report.push(&format!(
+            "job {job_id} may still be running; follow it with `profilarr jobs wait {job_id}`"
+        ));
+        Self::Queued(report)
+    }
+
     /// Adds `line` below the text unless a line above already contains it.
     #[must_use]
     pub(crate) fn note(mut self, line: impl Into<String>) -> Self {
@@ -120,12 +130,19 @@ fn one_line(text: &str) -> String {
         .to_owned()
 }
 
-impl From<Error> for CliError {
-    fn from(error: Error) -> Self {
-        let mut report = Report::new(error.public_message());
-        for cause in local_causes(&error) {
+impl From<&Error> for Report {
+    fn from(error: &Error) -> Self {
+        let mut report = Self::new(error.public_message());
+        for cause in local_causes(error) {
             report.push(&cause);
         }
+        report
+    }
+}
+
+impl From<Error> for CliError {
+    fn from(error: Error) -> Self {
+        let mut report = Report::from(&error);
         if let Error::JobTimedOut { job_id, .. } = &error {
             report.push(&format!("check it with `profilarr jobs get {job_id}`"));
             return Self::Queued(report);

@@ -109,8 +109,9 @@ positive_id!(
 
 /// Identifies a published announcement: one non-empty URL path segment.
 ///
-/// Profilarr uses immutable ULIDs. Any value that is empty, contains `/`, or
-/// is `.` or `..` is rejected when parsed or decoded, before a request is built.
+/// Profilarr uses immutable ULIDs. Any value that is empty, contains `/` or a
+/// control character, or is `.` or `..` is rejected when parsed or decoded,
+/// before a request is built.
 ///
 /// ```
 /// use profilarr_core::{Error, models::AnnouncementId};
@@ -141,12 +142,18 @@ impl TryFrom<String> for AnnouncementId {
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] with the field `announcement id` when
-    /// `value` is empty, contains `/`, or is `.` or `..`.
+    /// `value` is empty, contains `/` or a control character, or is `.` or
+    /// `..`.
     fn try_from(value: String) -> crate::Result<Self> {
-        if value.is_empty() || value.contains('/') || value == "." || value == ".." {
+        if matches!(value.as_str(), "" | "." | "..")
+            || value.contains('/')
+            || value.contains(char::is_control)
+        {
             Err(Error::InvalidInput {
                 field: "announcement id",
-                message: format!("{value:?} is not a single non-empty path segment"),
+                message: format!(
+                    "{value:?} is not a single non-empty path segment without control characters"
+                ),
             })
         } else {
             Ok(Self(value))
@@ -162,7 +169,8 @@ impl std::str::FromStr for AnnouncementId {
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] with the field `announcement id` when
-    /// `value` is empty, contains `/`, or is `.` or `..`.
+    /// `value` is empty, contains `/` or a control character, or is `.` or
+    /// `..`.
     fn from_str(value: &str) -> crate::Result<Self> {
         Self::try_from(value.to_owned())
     }
@@ -227,7 +235,7 @@ mod tests {
 
     #[test]
     fn announcement_id_rejects_anything_but_one_non_empty_segment() {
-        for value in ["", "a/b", "/", ".", ".."] {
+        for value in ["", "a/b", "/", ".", "..", ".\t.", "a\u{7f}"] {
             let error = value.parse::<AnnouncementId>().unwrap_err();
             assert!(
                 matches!(&error, Error::InvalidInput { field: "announcement id", message } if message.contains(&format!("{value:?}"))),

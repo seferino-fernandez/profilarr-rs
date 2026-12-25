@@ -118,7 +118,9 @@ impl Outcome {
 /// code.
 ///
 /// Stdout is complete and flushed before anything reaches stderr. A broken
-/// pipe ends the output successfully; any other write error fails the run.
+/// pipe ends the output successfully; any other write error fails the run. It
+/// is reported before the outcome's own failure, which still decides the exit
+/// code, so the ID of a queued job survives a full disk.
 pub(crate) fn emit(
     outcome: &Outcome,
     format: OutputFormat,
@@ -126,13 +128,14 @@ pub(crate) fn emit(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> ExitCode {
-    if let Err(error) = write_buffered(out, |writer| outcome.write(writer, format, look)) {
-        return report(err, &CliError::from(error));
-    }
-    match &outcome.failure {
-        Some(error) => report(err, error),
-        None => ExitCode::SUCCESS,
-    }
+    let written = write_buffered(out, |writer| outcome.write(writer, format, look)).map_or_else(
+        |error| report(err, &CliError::from(error)),
+        |()| ExitCode::SUCCESS,
+    );
+    outcome
+        .failure
+        .as_ref()
+        .map_or(written, |error| report(err, error))
 }
 
 /// Writes `profilarr: <error>` and returns the error's exit code.

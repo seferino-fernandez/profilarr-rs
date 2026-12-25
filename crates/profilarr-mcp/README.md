@@ -64,7 +64,8 @@ within 8 KiB, and every object in them is closed.
 
 Identifiers and names are validated before any request: database and job IDs
 must be positive integers, an announcement ID one path segment, and a backup
-filename a single `backup-*.tar.gz` segment. `sync_strategy` must not be
+filename a single `backup-*.tar.gz` segment, both without control characters.
+A personal access token must not be blank, `sync_strategy` must not be
 negative and `retention_days` must be 1 to 365.
 
 ## Calls
@@ -113,7 +114,8 @@ tool using the mechanism its negotiated protocol version supports:
 - **Protocol `2025-06-18` through `2025-11-25`:** server-initiated form
   elicitation (`elicitation/create`) with a 300 s timeout. Only an `accept`
   answer with `confirm: true` runs the tool; decline, cancel, timeout, or
-  elicitation error returns a `confirmation_declined` tool error.
+  elicitation error returns a `confirmation_declined` tool error. Cancelling
+  the tool call ends the prompt, and a later answer runs nothing.
 
 `[mcp] confirm_destructive` (or `PROFILARR_MCP_CONFIRM_DESTRUCTIVE`) chooses
 the mode:
@@ -137,7 +139,8 @@ settings described under Configuration.
 
 Configure the upstream client with `PROFILARR_BASE_URL` and
 `PROFILARR_API_KEY`; MCP-specific settings use the `[mcp]` table and the
-`PROFILARR_MCP_*` namespace. Without an API key the server still starts:
+`PROFILARR_MCP_*` namespace. An unknown key inside `[mcp]` stops the server
+from starting. Without an API key the server still starts:
 `profilarr_get_health` works, and every other tool returns a tool error
 saying no API key is configured, without sending a request.
 

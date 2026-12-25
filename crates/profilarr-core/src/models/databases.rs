@@ -6,6 +6,7 @@
 //! between local customizations and upstream changes.
 
 use jiff::Timestamp;
+use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 
 use super::wire_enum::wire_enum;
@@ -127,7 +128,8 @@ pub struct CreateDatabaseInput {
     pub repository_url: String,
     /// Selects a branch, or uses the remote's default branch when absent.
     pub branch: Option<String>,
-    /// Supplies a personal access token for private access or pushes.
+    /// Supplies a personal access token for private access or pushes. Profilarr
+    /// then also requires [`Self::git_user_name`] and [`Self::git_user_email`].
     #[serde(serialize_with = "crate::models::wire::exposed_secret::serialize")]
     pub personal_access_token: Option<SecretString>,
     /// Supplies the Git author name required when a token is present.
@@ -138,7 +140,8 @@ pub struct CreateDatabaseInput {
     pub sync_strategy: i64,
     /// Controls whether Profilarr automatically pulls repository updates.
     pub auto_pull: bool,
-    /// Forces writes into local user operations and requires a configured token.
+    /// Forces writes into local user operations. Profilarr requires
+    /// [`Self::personal_access_token`] with it.
     pub local_ops_enabled: bool,
     /// Controls reconciliation when local customizations conflict with upstream changes.
     /// Omit to use Profilarr's `override` default. With a personal access token,
@@ -196,13 +199,26 @@ pub(crate) fn check_sync_strategy(minutes: i64) -> crate::Result<()> {
     Ok(())
 }
 
+/// Rejects a blank personal access token, which Profilarr would treat as none
+/// at all without saying so.
+pub(crate) fn check_personal_access_token(token: Option<&SecretString>) -> crate::Result<()> {
+    if token.is_some_and(|token| token.expose_secret().trim().is_empty()) {
+        return Err(crate::Error::InvalidInput {
+            field: "personal_access_token",
+            message: "must not be blank".to_string(),
+        });
+    }
+    Ok(())
+}
+
 /// Changes only the linked-database settings whose fields are present.
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct UpdateDatabaseInput {
     /// Replaces the unique operator-facing database name when present.
     pub name: Option<String>,
-    /// Replaces the personal access token when present.
+    /// Replaces the personal access token when present. Profilarr then also
+    /// requires [`Self::git_user_name`] or [`Self::git_user_email`].
     #[serde(serialize_with = "crate::models::wire::exposed_secret::serialize")]
     pub personal_access_token: Option<SecretString>,
     /// Replaces the Git author name when present.
@@ -213,9 +229,13 @@ pub struct UpdateDatabaseInput {
     pub sync_strategy: Option<i64>,
     /// Enables or disables automatic pulls when present.
     pub auto_pull: Option<bool>,
-    /// Enables or disables forced local user operations when present.
+    /// Enables or disables forced local user operations when present. To
+    /// enable them, Profilarr requires [`Self::personal_access_token`] in the
+    /// same update, even when the database already has one.
     pub local_ops_enabled: Option<bool>,
-    /// Replaces the conflict policy when present.
+    /// Replaces the conflict policy when present. Together with
+    /// [`Self::personal_access_token`], Profilarr also requires
+    /// [`Self::local_ops_enabled`] to be true.
     pub conflict_strategy: Option<ConflictStrategy>,
 }
 
@@ -234,8 +254,8 @@ impl UpdateDatabaseInput {
     /// # Errors
     ///
     /// Returns [`crate::Error::InvalidInput`] with field database update when
-    /// no field is present, or with field `sync_strategy` when the interval
-    /// is negative.
+    /// no field is present, with field `personal_access_token` when the token
+    /// is blank, or with field `sync_strategy` when the interval is negative.
     pub fn validate(&self) -> crate::Result<()> {
         if self.name.is_none()
             && self.personal_access_token.is_none()
@@ -251,6 +271,7 @@ impl UpdateDatabaseInput {
                 message: "at least one field must be provided".to_string(),
             });
         }
+        check_personal_access_token(self.personal_access_token.as_ref())?;
         self.sync_strategy.map_or(Ok(()), check_sync_strategy)
     }
 }

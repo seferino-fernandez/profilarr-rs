@@ -15,7 +15,7 @@ use rmcp::model::{
     SealOptions,
 };
 use rmcp::service::RequestContext;
-use rmcp::{Peer, RoleServer, ServiceError};
+use rmcp::{RoleServer, ServiceError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -148,24 +148,36 @@ fn form_params(tool_name: &str) -> Result<ElicitRequestParams, String> {
 /// Asks a legacy (`2025-06-18` through `2025-11-25`) client to confirm
 /// `tool_name` via server-initiated form elicitation.
 ///
+/// Stops waiting when the client cancels the tool call.
+///
 /// # Errors
 ///
 /// Returns `confirmation_declined: ...` when the client declines, cancels,
 /// times out, or fails to answer, or `confirmation_unavailable: ...` if the
-/// form cannot be built.
-pub(super) async fn elicit_legacy(peer: &Peer<RoleServer>, tool_name: &str) -> Result<(), String> {
+/// form cannot be built. An answer to a cancelled call is declined too, even
+/// one that accepts.
+pub(super) async fn elicit_legacy(
+    context: &RequestContext<RoleServer>,
+    tool_name: &str,
+) -> Result<(), String> {
     let params = form_params(tool_name)?;
-    let result = peer
-        .create_elicitation_with_timeout(params, Some(SEAL_TTL))
-        .await
-        .map_err(|error| {
-            let reason = if matches!(error, ServiceError::Timeout { .. }) {
-                "confirmation timed out"
-            } else {
-                "client failed to answer confirmation request"
-            };
-            format!("confirmation_declined: {reason}")
-        })?;
+    let asked = context
+        .peer
+        .create_elicitation_with_timeout(params, Some(SEAL_TTL));
+    let answer = context.ct.run_until_cancelled(asked).await;
+    // An answer that arrives together with the cancellation wins the race
+    // above, so the token has the last word.
+    let answer = answer
+        .filter(|_answer| !context.ct.is_cancelled())
+        .ok_or("confirmation_declined: the tool call was cancelled")?;
+    let result = answer.map_err(|error| {
+        let reason = if matches!(error, ServiceError::Timeout { .. }) {
+            "confirmation timed out"
+        } else {
+            "client failed to answer confirmation request"
+        };
+        format!("confirmation_declined: {reason}")
+    })?;
     check_elicitation(&result).map_err(|reason| format!("confirmation_declined: {reason}"))
 }
 

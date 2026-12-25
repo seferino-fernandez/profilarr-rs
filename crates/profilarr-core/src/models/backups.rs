@@ -44,16 +44,17 @@ wire_enum! {
 }
 
 /// Reports whether `value` is one `.tar.gz` path segment that cannot climb
-/// out of Profilarr's backup directory.
+/// out of Profilarr's backup directory and holds no control character.
 fn is_tar_gz_segment(value: &str) -> bool {
     value.ends_with(".tar.gz")
         && !value.contains('/')
         && !value.contains('\\')
         && !value.contains("..")
+        && !value.contains(char::is_control)
 }
 
 /// Names a backup archive stored by Profilarr: a single `backup-*.tar.gz`
-/// path segment.
+/// path segment without control characters.
 ///
 /// Download and deletion take this type, so an unsafe name is rejected when
 /// it is parsed or decoded, before any request is built.
@@ -85,7 +86,8 @@ impl BackupName {
 impl TryFrom<String> for BackupName {
     type Error = Error;
 
-    /// Accepts a single `backup-*.tar.gz` path segment.
+    /// Accepts a single `backup-*.tar.gz` path segment without control
+    /// characters.
     ///
     /// # Errors
     ///
@@ -97,7 +99,8 @@ impl TryFrom<String> for BackupName {
         } else {
             Err(Error::InvalidInput {
                 field: "filename",
-                message: "must be a single backup-*.tar.gz path segment".to_string(),
+                message: "must be a single backup-*.tar.gz path segment without control characters"
+                    .to_string(),
             })
         }
     }
@@ -106,7 +109,8 @@ impl TryFrom<String> for BackupName {
 impl std::str::FromStr for BackupName {
     type Err = Error;
 
-    /// Parses a single `backup-*.tar.gz` path segment.
+    /// Parses a single `backup-*.tar.gz` path segment without control
+    /// characters.
     ///
     /// # Errors
     ///
@@ -129,7 +133,8 @@ impl std::fmt::Display for BackupName {
     }
 }
 
-/// Names a backup archive to upload: a single `*.tar.gz` path segment.
+/// Names a backup archive to upload: a single `*.tar.gz` path segment without
+/// control characters.
 ///
 /// Profilarr accepts uploads under any archive name and may store them under
 /// a different one, so this rule is looser than [`BackupName`].
@@ -161,7 +166,8 @@ impl BackupUploadName {
 impl TryFrom<String> for BackupUploadName {
     type Error = Error;
 
-    /// Accepts a single `*.tar.gz` path segment.
+    /// Accepts a single `*.tar.gz` path segment without control
+    /// characters.
     ///
     /// # Errors
     ///
@@ -173,7 +179,8 @@ impl TryFrom<String> for BackupUploadName {
         } else {
             Err(Error::InvalidInput {
                 field: "filename",
-                message: "must be a single .tar.gz path segment".to_string(),
+                message: "must be a single .tar.gz path segment without control characters"
+                    .to_string(),
             })
         }
     }
@@ -182,7 +189,8 @@ impl TryFrom<String> for BackupUploadName {
 impl std::str::FromStr for BackupUploadName {
     type Err = Error;
 
-    /// Parses a single `*.tar.gz` path segment.
+    /// Parses a single `*.tar.gz` path segment without control
+    /// characters.
     ///
     /// # Errors
     ///
@@ -345,11 +353,12 @@ mod tests {
     use crate::Error;
 
     /// Names that break exactly one shared segment rule each.
-    const UNSAFE_SEGMENTS: [&str; 4] = [
+    const UNSAFE_SEGMENTS: [&str; 5] = [
         "backup-2026-07-21.zip",
         "backup-a/b.tar.gz",
         "backup-a\\b.tar.gz",
         "backup-a..b.tar.gz",
+        "backup-a\tb.tar.gz",
     ];
 
     #[test]

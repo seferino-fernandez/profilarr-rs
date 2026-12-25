@@ -48,9 +48,10 @@ impl FromStr for ConfirmDestructive {
     }
 }
 
-/// MCP-server-specific settings.
+/// MCP-server-specific settings: the `[mcp]` table, in which an unknown key
+/// is an error.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct McpConfig {
     /// Maximum size in bytes of a whole serialized tool result. A larger
     /// successful result becomes a `response_too_large` tool error.
@@ -195,6 +196,20 @@ mod tests {
             rendered.ends_with(r#"invalid type: string "********", expected usize"#),
             "{rendered}"
         );
+    }
+
+    #[test]
+    fn an_unknown_mcp_key_is_named_with_its_place() {
+        for key in ["readonly", "confirm"] {
+            let (_directory, env) = env_with_toml(&format!("[mcp]\n{key} = true\n"));
+            let message = ServerConfig::load_with_env(ServerOverrides::default(), &env)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                message.contains(&format!("line 2, column 1: unknown field `{key}`")),
+                "{message}"
+            );
+        }
     }
 
     #[test]

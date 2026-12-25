@@ -75,8 +75,8 @@ impl WireRequest {
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`], naming the placeholder, when a value
-    /// is empty, `.` or `..`, and for `route` when the number of values does
-    /// not match the placeholders.
+    /// is empty, `.` or `..` or holds a control character, and for `route`
+    /// when the number of values does not match the placeholders.
     pub(crate) fn new(method: Method, route: &'static str, values: &[&str]) -> Result<Self> {
         let mut values = values.iter();
         let mut path = Vec::new();
@@ -95,6 +95,7 @@ impl WireRequest {
                     message: "must be a non-empty path segment".to_string(),
                 });
             }
+            reject_control_characters(field, value)?;
             path.push((*value).to_string());
         }
         if values.next().is_some() {
@@ -108,7 +109,8 @@ impl WireRequest {
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] for `path` when a segment is `.` or
-    /// `..`, which a URL would resolve instead of sending.
+    /// `..`, which a URL would resolve instead of sending, or holds a control
+    /// character.
     pub(crate) fn raw<I, S>(method: Method, segments: I) -> Result<Self>
     where
         I: IntoIterator<Item = S>,
@@ -124,6 +126,7 @@ impl WireRequest {
                         message: "`.` and `..` are not allowed as path segments".to_string(),
                     })
                 } else {
+                    reject_control_characters("path", segment)?;
                     Ok(segment.to_string())
                 }
             })
@@ -167,6 +170,21 @@ impl WireRequest {
         self.body = body;
         self
     }
+}
+
+/// Rejects a path segment holding a control character.
+///
+/// A URL drops tabs and line breaks instead of encoding them, so the request
+/// would address another resource than the one named, and no Profilarr name
+/// or identifier holds one.
+fn reject_control_characters(field: &'static str, segment: &str) -> Result<()> {
+    if segment.contains(char::is_control) {
+        return Err(Error::InvalidInput {
+            field,
+            message: "must not contain control characters".to_string(),
+        });
+    }
+    Ok(())
 }
 
 /// Reports a route template whose placeholders do not match its values.
@@ -226,6 +244,28 @@ mod tests {
         for dot in [".", ".."] {
             let error = WireRequest::raw(Method::GET, ["api", dot]).unwrap_err();
             assert!(matches!(error, Error::InvalidInput { field: "path", .. }));
+        }
+    }
+
+    #[test]
+    fn every_path_segment_rejects_control_characters() {
+        for value in ["a\tb", ".\t.", "a\n", "\ra", "a\0", "a\u{7f}", "a\u{85}"] {
+            for (error, expected) in [
+                (
+                    WireRequest::new(Method::GET, "/api/v1/jobs/{id}", &[value]).unwrap_err(),
+                    "id",
+                ),
+                (
+                    WireRequest::raw(Method::GET, ["api", value]).unwrap_err(),
+                    "path",
+                ),
+            ] {
+                assert_eq!(
+                    error.to_string(),
+                    format!("invalid {expected}: must not contain control characters"),
+                    "{value:?}"
+                );
+            }
         }
     }
 

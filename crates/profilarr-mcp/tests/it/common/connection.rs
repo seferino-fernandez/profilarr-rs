@@ -73,21 +73,33 @@ impl McpConnection {
         self.writer.write_all(line.as_bytes()).await.unwrap();
     }
 
-    /// Sends the request `method` with `params` and returns the response
-    /// carrying its id, skipping any notification sent first.
-    pub(crate) async fn request(&mut self, method: &str, params: Value) -> Value {
+    /// Sends the request `method` with `params` without waiting for its
+    /// response, and returns its id.
+    pub(crate) async fn start(&mut self, method: &str, params: Value) -> u64 {
         let id = self.next_id;
         self.next_id = id.wrapping_add(1);
         self.notify(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
             .await;
+        id
+    }
+
+    /// The next message the server sends.
+    pub(crate) async fn next(&mut self) -> Value {
+        let line = self
+            .lines
+            .next_line()
+            .await
+            .unwrap()
+            .unwrap_or_else(|| panic!("the server closed the pipe before answering"));
+        serde_json::from_str(&line).unwrap()
+    }
+
+    /// Sends the request `method` with `params` and returns the response
+    /// carrying its id, skipping any notification sent first.
+    pub(crate) async fn request(&mut self, method: &str, params: Value) -> Value {
+        let id = self.start(method, params).await;
         loop {
-            let line = self
-                .lines
-                .next_line()
-                .await
-                .unwrap()
-                .unwrap_or_else(|| panic!("the server closed the pipe before answering {id}"));
-            let message: Value = serde_json::from_str(&line).unwrap();
+            let message = self.next().await;
             if message["id"] == json!(id) {
                 return message;
             }
@@ -103,19 +115,10 @@ impl McpConnection {
         params: Value,
         mut reply: impl FnMut(&Value) -> Value,
     ) -> (Value, Vec<Value>) {
-        let id = self.next_id;
-        self.next_id = id.wrapping_add(1);
-        self.notify(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
-            .await;
+        let id = self.start(method, params).await;
         let mut elicitations = Vec::new();
         loop {
-            let line = self
-                .lines
-                .next_line()
-                .await
-                .unwrap()
-                .unwrap_or_else(|| panic!("the server closed the pipe before answering {id}"));
-            let message: Value = serde_json::from_str(&line).unwrap();
+            let message = self.next().await;
             if message.get("method").and_then(Value::as_str) == Some("elicitation/create") {
                 let server_id = message["id"].clone();
                 let elicit_params = message["params"].clone();
