@@ -72,8 +72,8 @@ the open-world operations.
 
 1. Declare its type and `Operation` impl, with its `Spec` built by `spec!`,
    in the module under `src/ops/` for its API area, and add it to `visit`
-   (`both` for an MCP tool, listed in its module's `mcp_tools!`, or
-   `cli_only`). Give it a `CliOperation` impl, or list it in its module's
+   (`both` for an MCP tool, listed in its module's `mcp_tools!`, where a
+   write says how to check whether it took effect, or `cli_only`). Give it a `CliOperation` impl, or list it in its module's
    `cli_shows!` when the CLI shows its output as it is.
 2. Add its row to the request table in `src/tests/table.rs` and its
    inventory row to `src/tests/inventory.rs`.

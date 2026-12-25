@@ -93,14 +93,15 @@ pub(crate) use spec;
 /// Makes each listed operation an MCP tool.
 ///
 /// A plain operation takes its parameters as arguments and returns its
-/// output as is. After `lists:`, an operation takes only `verbose` and
-/// returns its output list wrapped in [`Items`](crate::mcp::Items); after
-/// `gets:`, an operation takes the named [`Verbose`](crate::mcp::Verbose)
-/// arguments. Both return each model as its
+/// output as is; a write says after `=>` how to check whether it took effect,
+/// its [`RETRY_CHECK`](crate::mcp::McpOperation::RETRY_CHECK). After `lists:`,
+/// an operation takes only `verbose` and returns its output list wrapped in
+/// [`Items`](crate::mcp::Items); after `gets:`, an operation takes the named
+/// [`Verbose`](crate::mcp::Verbose) arguments. Both return each model as its
 /// [`Compact`](crate::mcp::Compact) view unless `verbose` is set.
 macro_rules! mcp_tools {
     (
-        $($operation:ty),* $(,)?
+        $($operation:ty $(=> $check:literal)?),* $(,)?
         $(; lists: $($list:ty),* $(,)?)?
         $(; gets: $($get:ty => $args:ty),* $(,)?)?
     ) => {
@@ -110,6 +111,7 @@ macro_rules! mcp_tools {
                 type Args = <$operation as $crate::Operation>::Params;
                 type Shape = ();
                 type Result = <$operation as $crate::Operation>::Output;
+                $(const RETRY_CHECK: Option<&'static str> = Some($check);)?
 
                 fn params(args: Self::Args) -> (Self::Params, ()) {
                     $crate::mcp::unshaped(args)

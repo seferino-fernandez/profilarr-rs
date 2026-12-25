@@ -365,7 +365,14 @@ impl Operation for Sync {
     }
 }
 
-mcp_tools!(Create, Update, Delete, Sync; lists: List; gets: Get => DatabaseArgs);
+mcp_tools!(
+    Create => "check with profilarr_list_databases",
+    Update => "check with profilarr_get_database",
+    Delete => "check with profilarr_list_databases",
+    Sync => "check last_synced_at with profilarr_get_database";
+    lists: List;
+    gets: Get => DatabaseArgs
+);
 
 cli_shows!(List, Get);
 

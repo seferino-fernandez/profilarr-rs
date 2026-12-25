@@ -211,7 +211,13 @@ impl Operation for UpdateSettings {
     }
 }
 
-mcp_tools!(Create, Delete, Settings, UpdateSettings; lists: List);
+mcp_tools!(
+    Create => "check with profilarr_list_backups",
+    Delete => "check with profilarr_list_backups",
+    Settings,
+    UpdateSettings => "check with profilarr_get_backup_settings";
+    lists: List
+);
 
 cli_shows!(List, Settings);
 

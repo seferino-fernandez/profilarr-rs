@@ -34,6 +34,37 @@ fn the_mcp_walk_visits_exactly_the_operations_with_an_mcp_face() {
     assert_eq!(walk.tools.len(), 18);
 }
 
+#[test]
+fn a_tool_that_is_not_safe_to_repeat_names_a_read_only_tool_to_check_with() {
+    #[derive(Default)]
+    struct Walk {
+        read_only: Vec<&'static str>,
+        checks: Vec<(&'static str, &'static str)>,
+        unchecked: Vec<&'static str>,
+    }
+    impl Visitor for Walk {
+        fn mcp<O: McpOperation>(&mut self) {
+            let policy = O::SPEC.policy;
+            if policy.read_only {
+                self.read_only
+                    .extend(O::SPEC.adapters.mcp().map(|face| face.name));
+            }
+            match O::RETRY_CHECK {
+                Some(check) => self.checks.push((O::SPEC.name, check)),
+                None if !policy.idempotent => self.unchecked.push(O::SPEC.name),
+                None => {}
+            }
+        }
+    }
+    let mut walk = Walk::default();
+    visit(&mut walk);
+    assert_eq!(walk.unchecked, Vec::<&str>::new());
+    for (name, check) in walk.checks {
+        let named = check.split(' ').next_back().unwrap();
+        assert!(walk.read_only.contains(&named), "{name}: {check}");
+    }
+}
+
 #[tokio::test]
 async fn a_list_tool_wraps_its_items_with_their_count() {
     let upstream = InMemory::new();
