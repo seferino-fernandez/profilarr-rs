@@ -1495,10 +1495,25 @@ async fn decode_failure_names_the_route_template() {
     assert!(std::error::Error::source(&error).is_some());
 }
 
-#[tokio::test]
-async fn a_negative_sync_interval_is_rejected_before_network_io() {
+/// Creates and updates a database with input that must be refused before any
+/// request, and returns both errors.
+async fn refused_database_writes(
+    create: &CreateDatabaseInput,
+    update: &UpdateDatabaseInput,
+) -> [Error; 2] {
     let upstream = InMemory::new();
     let client = client(&upstream);
+    let databases = client.databases();
+    let errors = [
+        databases.create(create).await.unwrap_err(),
+        databases.update(database_id(7), update).await.unwrap_err(),
+    ];
+    assert_eq!(upstream.requests(), []);
+    errors
+}
+
+#[tokio::test]
+async fn a_negative_sync_interval_is_rejected_before_network_io() {
     let mut create = CreateDatabaseInput::new("DB", "https://example.test/database.git");
     create.sync_strategy = -1;
     let update = UpdateDatabaseInput {
@@ -1506,14 +1521,7 @@ async fn a_negative_sync_interval_is_rejected_before_network_io() {
         ..UpdateDatabaseInput::default()
     };
 
-    for error in [
-        client.databases().create(&create).await.unwrap_err(),
-        client
-            .databases()
-            .update(database_id(7), &update)
-            .await
-            .unwrap_err(),
-    ] {
+    for error in refused_database_writes(&create, &update).await {
         assert_matches!(
             error,
             Error::InvalidInput {
@@ -1522,7 +1530,21 @@ async fn a_negative_sync_interval_is_rejected_before_network_io() {
             }
         );
     }
-    assert_eq!(upstream.requests(), []);
+}
+
+#[tokio::test]
+async fn a_control_character_in_a_database_name_is_rejected_before_network_io() {
+    for name in ["Da\tta", "Data\n", "Data\u{7f}"] {
+        let create = CreateDatabaseInput::new(name, "https://example.test/database.git");
+        let update = UpdateDatabaseInput {
+            name: Some(name.to_string()),
+            ..UpdateDatabaseInput::default()
+        };
+
+        for error in refused_database_writes(&create, &update).await {
+            assert_matches!(error, Error::InvalidInput { field: "name", .. }, "{name:?}");
+        }
+    }
 }
 
 #[tokio::test]

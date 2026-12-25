@@ -63,9 +63,10 @@ within 8 KiB, and every object in them is closed.
 
 Identifiers and names are validated before any request: database and job IDs
 must be positive integers, an announcement ID one path segment, and a backup
-filename a single `backup-*.tar.gz` segment, both without control characters.
-A personal access token must not be blank, `sync_strategy` must not be
-negative and `retention_days` must be 1 to 365.
+filename a single `backup-*.tar.gz` segment. Neither of those two, nor a
+database name, may contain control characters. A personal access token must
+not be blank, `sync_strategy` must not be negative and `retention_days` must
+be 1 to 365.
 
 ## Calls
 

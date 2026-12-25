@@ -2,7 +2,7 @@
 
 use reqwest::Method;
 
-use crate::models::databases::{check_personal_access_token, check_sync_strategy};
+use crate::models::databases::{check_name, check_personal_access_token, check_sync_strategy};
 use crate::models::{CreateDatabaseInput, DatabaseId, UpdateDatabaseInput};
 use crate::wire::WireRequest;
 use crate::{Error, Result};
@@ -21,11 +21,12 @@ pub(crate) fn get(id: DatabaseId) -> Result<WireRequest> {
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidInput`] when the personal access token is blank or
-/// the synchronization interval is negative, or when an explicit conflict
-/// strategy accompanies a personal access token without local operations
-/// enabled.
+/// Returns [`Error::InvalidInput`] when the name contains a control character,
+/// the personal access token is blank or the synchronization interval is
+/// negative, or when an explicit conflict strategy accompanies a personal
+/// access token without local operations enabled.
 pub(crate) fn create(input: &CreateDatabaseInput) -> Result<WireRequest> {
+    check_name(&input.name)?;
     check_personal_access_token(input.personal_access_token.as_ref())?;
     check_sync_strategy(input.sync_strategy)?;
     if input.conflict_strategy.is_some()
@@ -45,7 +46,8 @@ pub(crate) fn create(input: &CreateDatabaseInput) -> Result<WireRequest> {
 /// # Errors
 ///
 /// Returns [`Error::InvalidInput`] when `input` changes nothing, or sets a
-/// blank personal access token or a negative synchronization interval.
+/// name with a control character, a blank personal access token or a negative
+/// synchronization interval.
 pub(crate) fn update(id: DatabaseId, input: &UpdateDatabaseInput) -> Result<WireRequest> {
     input.validate()?;
     WireRequest::new(Method::PATCH, "/api/v1/databases/{id}", &[&id.to_string()])?.json(input)
