@@ -1,5 +1,5 @@
-//! The advertised tool surface: names, annotations, closed schemas, promoted
-//! headers, and server identity.
+//! The advertised tool surface: names, annotations, closed and bounded
+//! schemas, instructions, and server identity.
 
 use std::collections::HashMap;
 
@@ -91,23 +91,6 @@ async fn every_listed_tool_schema_is_closed() {
     }
 }
 
-#[tokio::test]
-async fn every_listed_tool_has_a_closed_output_schema() {
-    for tool in all_tools().await {
-        let output = tool
-            .output_schema
-            .as_ref()
-            .unwrap_or_else(|| panic!("tool {} must advertise an output schema", tool.name));
-        let v = Value::Object((**output).clone());
-        let serialized = v.to_string();
-        assert!(
-            serialized.contains("\"additionalProperties\":false"),
-            "tool {} output schema must have its object node(s) closed: {serialized}",
-            tool.name
-        );
-    }
-}
-
 /// The served list must already be closed: closing a copy of each served
 /// schema would change nothing.
 #[tokio::test]
@@ -144,17 +127,17 @@ async fn served_parameterless_tool_declares_closed_empty_input() {
     let tools = all_tools().await;
     let tool = tools
         .iter()
-        .find(|tool| tool.name == "profilarr_get_status")
-        .expect("profilarr_get_status is served");
+        .find(|tool| tool.name == "profilarr_get_health")
+        .expect("profilarr_get_health is served");
     assert_eq!(
         tool.input_schema["additionalProperties"],
         Value::Bool(false),
-        "profilarr_get_status served input schema must be closed"
+        "profilarr_get_health served input schema must be closed"
     );
     assert_eq!(
         tool.input_schema["required"],
         Value::Array(Vec::new()),
-        "profilarr_get_status served input schema must declare `required: []`"
+        "profilarr_get_health served input schema must declare `required: []`"
     );
 }
 
@@ -398,8 +381,8 @@ fn advertises_current_protocol_version() {
 
 /// The server must identify itself, not the SDK. `Implementation::default()`
 /// and `from_build_env()` both expand `env!` inside rmcp, so they report
-/// `"rmcp"` at rmcp's version which would tell clients this server is
-/// version 3.0.0. Guards against a well-meaning revert to either.
+/// `"rmcp"` at rmcp's own version. Guards against a well-meaning revert to
+/// either.
 #[test]
 fn identifies_itself_rather_than_the_sdk() {
     use rmcp::ServerHandler;

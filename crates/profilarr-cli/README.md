@@ -98,16 +98,16 @@ then defaults. Prefer environment or config credentials over `--api-key` to
 avoid process-list exposure; `databases create --pat` and
 `databases update --pat` show their token there too.
 
-HTTP timeouts come from config or the environment; there are no CLI flags for
+HTTP timeouts come from the environment or config; there are no CLI flags for
 them (`--timeout` bounds job waiting):
 
-| Timeout | `[http]` key | Environment variable | Default |
-| --- | --- | --- | --- |
-| Request: each whole request, including the response body | `timeout_secs` | `PROFILARR_HTTP_TIMEOUT_SECS` | 30 s |
-| Transfer: replaces the request timeout for backup download, backup upload, and database creation only | `transfer_timeout_secs` | `PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS` | 300 s |
+- `PROFILARR_HTTP_TIMEOUT_SECS`, or `timeout_secs` under `[http]`, limits each
+  whole request, response body included; 30 s by default.
+- `PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS`, or `transfer_timeout_secs`, limits
+  backup download, backup upload and database creation instead; 300 s by default.
 
-Both are whole seconds above zero. Establishing a connection is limited to a
-fixed 10 s. A timeout error names the setting to raise. When `databases create`,
+Each takes a whole number of seconds, at least 1; connecting always gets at most
+10 s. A timeout error names the setting to raise. When `databases create`,
 `databases sync`, `backups create` or `backups upload` times out, or a proxy
 answers 502 or 504 for it, Profilarr may still have done the work; the error
 names the command that tells.

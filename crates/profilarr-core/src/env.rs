@@ -9,11 +9,12 @@
 //! the variable and the expected form, never the value, when the value does
 //! not parse.
 
-use crate::Result;
-use crate::error::{ConfigError, Error};
 use std::collections::HashMap;
 use std::env::VarError;
 use std::str::FromStr;
+
+use crate::Result;
+use crate::error::{ConfigError, Error};
 
 /// The variable naming the configuration file.
 pub const CONFIG: &str = "PROFILARR_CONFIG";
@@ -258,6 +259,8 @@ fn parse_trimmed<T>(
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     #[test]
@@ -301,10 +304,10 @@ mod tests {
     fn bool_rejects_unrecognized_value_naming_key_and_spellings_but_not_the_value() {
         let env = MapEnv::new().with("FLAG", " maybe ");
         let err = env_parse_bool(&env, "FLAG").unwrap_err();
-        assert!(matches!(
+        assert_matches!(
             &err,
             Error::Config(ConfigError::InvalidEnv { var, .. }) if var == "FLAG"
-        ));
+        );
         assert_eq!(
             err.to_string(),
             "invalid FLAG: expected one of 1, true, yes, on, 0, false, no, off"
@@ -330,7 +333,7 @@ mod tests {
     fn invalid_number_names_key_and_expected_form_but_not_the_value() {
         let env = MapEnv::new().with("PORT", "300");
         let err = env_parse::<u8>(&env, "PORT", "a number from 0 to 255").unwrap_err();
-        assert!(matches!(err, Error::Config(ConfigError::InvalidEnv { .. })));
+        assert_matches!(err, Error::Config(ConfigError::InvalidEnv { .. }));
         assert_eq!(
             err.to_string(),
             "invalid PORT: expected a number from 0 to 255"

@@ -794,7 +794,11 @@ fn config_public_message(error: &ConfigError) -> String {
 mod tests {
     use std::collections::BTreeSet;
     use std::error::Error as _;
+    use std::net::SocketAddr;
     use std::time::Duration;
+
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::task::JoinHandle;
 
     use super::{ApiError, ConfigError, Error, HttpError, JobId, TimeoutKind};
 
@@ -824,12 +828,35 @@ mod tests {
         }
     }
 
+    /// Builds a client that uses neither the machine's proxy settings nor its
+    /// certificate store.
+    fn http_client() -> reqwest::Client {
+        reqwest::Client::builder()
+            .no_proxy()
+            .tls_certs_only([])
+            .build()
+            .unwrap()
+    }
+
     async fn transport_error(url: &str) -> reqwest::Error {
-        reqwest::Client::new()
+        http_client()
             .get(url)
             .send()
             .await
             .expect_err("the request must fail before a response")
+    }
+
+    /// Answers the first bytes one connection sends with `answer` and hangs up.
+    async fn serve_once(answer: &'static [u8]) -> (SocketAddr, JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0_u8; 1024];
+            let _read = socket.read(&mut request).await.unwrap();
+            socket.write_all(answer).await.unwrap();
+        });
+        (address, server)
     }
 
     fn job_id() -> JobId {
@@ -1038,20 +1065,9 @@ mod tests {
 
     #[tokio::test]
     async fn http_error_names_tls_failure() {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
         // A plain HTTP answer to a TLS client hello fails the handshake.
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut hello = [0_u8; 1024];
-            let _read = socket.read(&mut hello).await.unwrap();
-            socket
-                .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
-                .await
-                .unwrap();
-        });
+        let (address, server) =
+            serve_once(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n").await;
         let error = HttpError::new(transport_error(&format!("https://{address}")).await);
         server.await.unwrap();
         assert_eq!(
@@ -1068,20 +1084,13 @@ mod tests {
 
     #[tokio::test]
     async fn http_error_names_body_read_failure() {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0_u8; 1024];
-            let _read = socket.read(&mut request).await.unwrap();
-            socket
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc")
-                .await
-                .unwrap();
-        });
-        let response = reqwest::get(format!("http://{address}/x")).await.unwrap();
+        let (address, server) =
+            serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc").await;
+        let response = http_client()
+            .get(format!("http://{address}/x"))
+            .send()
+            .await
+            .unwrap();
         server.await.unwrap();
         let error = HttpError::new(response.bytes().await.unwrap_err());
         assert_eq!(
@@ -1092,31 +1101,17 @@ mod tests {
         assert!(Error::Http(error).outcome_unknown());
     }
 
-    /// Sends one request to a server that answers it with `answer` and hangs
-    /// up, and returns the failure.
-    async fn answered_with(answer: &'static [u8]) -> Error {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0_u8; 1024];
-            let _read = socket.read(&mut request).await.unwrap();
-            socket.write_all(answer).await.unwrap();
-        });
-        let error = transport_error(&format!("http://{address}/x?apikey=abc")).await;
-        server.await.unwrap();
-        Error::Http(HttpError::new(error))
-    }
-
     #[tokio::test]
     async fn a_transport_failure_without_a_name_of_its_own_shows_its_cause() {
         for (answer, cause) in [
             (&b""[..], "connection closed before message completed"),
             (b"not HTTP\r\n\r\n", "invalid HTTP version parsed"),
         ] {
-            let error = answered_with(answer).await;
+            let (address, server) = serve_once(answer).await;
+            let error = Error::Http(HttpError::new(
+                transport_error(&format!("http://{address}/x?apikey=abc")).await,
+            ));
+            server.await.unwrap();
             assert_eq!(
                 error.public_message(),
                 format!("Profilarr request failed: {cause}")
@@ -1150,7 +1145,7 @@ mod tests {
     #[test]
     fn http_error_names_builder_failure_and_its_outcome_is_known() {
         let error = HttpError::new(
-            reqwest::Client::new()
+            http_client()
                 .get("not a URL")
                 .build()
                 .expect_err("an invalid URL fails to build"),
@@ -1473,7 +1468,7 @@ mod tests {
     }
 
     #[test]
-    fn config_public_message_adds_the_file_failure_kind() {
+    fn config_public_message_adds_only_a_cause_to_the_display_text() {
         let messages: Vec<_> = every_config_error()
             .into_iter()
             .map(|error| Error::Config(error).public_message())
@@ -1484,12 +1479,11 @@ mod tests {
              permission denied"
         );
         assert_eq!(messages[5], "failed to read config.toml: permission denied");
-        for (index, message) in messages.iter().enumerate() {
+        for (error, message) in every_config_error().iter().zip(&messages) {
+            let display = error.to_string();
             assert!(!message.contains(BODY), "{message}");
-            if !(4..=6).contains(&index) {
-                let display = Error::Config(every_config_error().remove(index)).to_string();
-                assert_eq!(message, &display);
-            }
+            assert!(message.starts_with(&display), "{message}");
+            assert_eq!(*message != display, error.source().is_some(), "{message}");
         }
     }
 }

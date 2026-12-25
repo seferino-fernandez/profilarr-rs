@@ -40,12 +40,14 @@ positive_id!(
     /// Identifies a Profilarr queue entry; always greater than zero.
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::{Error, models::JobId};
     ///
     /// let id: JobId = "45".parse()?;
     /// assert_eq!(id, JobId::try_from(45)?);
     /// assert_eq!(id.to_string(), "45");
-    /// assert!(matches!(JobId::try_from(0), Err(Error::InvalidInput { field: "job id", .. })));
+    /// assert_matches!(JobId::try_from(0), Err(Error::InvalidInput { field: "job id", .. }));
     /// # Ok::<(), Error>(())
     /// ```
     JobId,
@@ -56,12 +58,14 @@ positive_id!(
     /// Identifies a linked database in Profilarr's local store; always greater than zero.
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::{Error, models::DatabaseId};
     ///
     /// let id: DatabaseId = "7".parse()?;
     /// assert_eq!(id, DatabaseId::try_from(7)?);
     /// assert_eq!(id.to_string(), "7");
-    /// assert!(matches!(DatabaseId::try_from(0), Err(Error::InvalidInput { field: "database id", .. })));
+    /// assert_matches!(DatabaseId::try_from(0), Err(Error::InvalidInput { field: "database id", .. }));
     /// # Ok::<(), Error>(())
     /// ```
     ///
@@ -81,11 +85,13 @@ positive_id!(
     /// greater than zero.
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::{Error, models::ArrInstanceId};
     ///
     /// let id: ArrInstanceId = "4".parse()?;
     /// assert_eq!(id, ArrInstanceId::try_from(4)?);
-    /// assert!(matches!(ArrInstanceId::try_from(0), Err(Error::InvalidInput { field: "arr instance id", .. })));
+    /// assert_matches!(ArrInstanceId::try_from(0), Err(Error::InvalidInput { field: "arr instance id", .. }));
     /// # Ok::<(), Error>(())
     /// ```
     ArrInstanceId,
@@ -99,11 +105,13 @@ positive_id!(
 /// before a request is built.
 ///
 /// ```
+/// use std::assert_matches;
+///
 /// use profilarr_core::{Error, models::AnnouncementId};
 ///
 /// let id: AnnouncementId = "01J3Q5Z8X9".parse()?;
 /// assert_eq!(id.as_str(), "01J3Q5Z8X9");
-/// assert!(matches!("a/b".parse::<AnnouncementId>(), Err(Error::InvalidInput { field: "announcement id", .. })));
+/// assert_matches!("a/b".parse::<AnnouncementId>(), Err(Error::InvalidInput { field: "announcement id", .. }));
 /// # Ok::<(), Error>(())
 /// ```
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -175,31 +183,37 @@ impl std::fmt::Display for AnnouncementId {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use serde_json::json;
 
     use super::{AnnouncementId, ArrInstanceId, DatabaseId};
     use crate::Error;
 
     #[test]
-    fn new_integer_ids_reject_zero_and_negative_values_and_round_trip() {
+    fn integer_ids_reject_zero_and_negative_values() {
         for value in [0, -1] {
-            assert!(matches!(
+            assert_matches!(
                 ArrInstanceId::try_from(value),
                 Err(Error::InvalidInput {
                     field: "arr instance id",
                     ..
                 })
-            ));
-            assert!(matches!(
+            );
+            assert_matches!(
                 value.to_string().parse::<DatabaseId>(),
                 Err(Error::InvalidInput {
                     field: "database id",
                     ..
                 })
-            ));
+            );
             serde_json::from_value::<ArrInstanceId>(json!(value)).unwrap_err();
             serde_json::from_value::<DatabaseId>(json!(value)).unwrap_err();
         }
+    }
+
+    #[test]
+    fn integer_ids_round_trip_as_plain_integers() {
         let arr: ArrInstanceId = serde_json::from_value(json!(4)).unwrap();
         assert_eq!(arr.get(), 4);
         assert_eq!(arr.to_string(), "4");
@@ -222,12 +236,18 @@ mod tests {
     fn announcement_id_rejects_anything_but_one_non_empty_segment() {
         for value in ["", "a/b", "/", ".", "..", ".\t.", "a\u{7f}"] {
             let error = value.parse::<AnnouncementId>().unwrap_err();
-            assert!(
-                matches!(&error, Error::InvalidInput { field: "announcement id", message } if message.contains(&format!("{value:?}"))),
-                "{value}: {error}"
+            assert_matches!(
+                &error,
+                Error::InvalidInput { field: "announcement id", message }
+                    if message.contains(&format!("{value:?}")),
+                "{value}"
             );
             serde_json::from_value::<AnnouncementId>(json!(value)).unwrap_err();
         }
+    }
+
+    #[test]
+    fn announcement_id_accepts_dots_beside_other_characters() {
         "..a".parse::<AnnouncementId>().unwrap();
     }
 }

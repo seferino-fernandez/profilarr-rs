@@ -597,6 +597,7 @@ fn explanation(body: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::time::Duration;
 
     use reqwest::Method;
@@ -674,7 +675,7 @@ mod tests {
                 Duration::from_secs(300),
             )
             .unwrap_err();
-            assert!(matches!(error, Error::Config(_)));
+            assert_matches!(error, Error::Config(_));
             assert_eq!(error.to_string(), message);
         }
     }

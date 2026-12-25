@@ -9,7 +9,8 @@
 //! - [`jobs`] describes queue entries and their latest execution results.
 //! - [`system`] describes health checks and aggregate status reports.
 //!
-//! Response models keep the field names Profilarr sends.
+//! Response models keep the field names Profilarr sends. An identifier
+//! of `None` means the server omitted the field.
 
 pub mod announcements;
 pub mod arr;

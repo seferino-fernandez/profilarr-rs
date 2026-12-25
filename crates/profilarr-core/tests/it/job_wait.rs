@@ -1,17 +1,19 @@
 //! Pins how [`Jobs::wait`](profilarr_core::Jobs::wait) polls against its
 //! deadline, on a paused clock.
 
+use std::assert_matches;
 use std::time::Duration;
 
-use profilarr_core::testing::{Canned, InMemory};
+use profilarr_core::models::JobStatus;
+use profilarr_core::testing::{Canned, InMemory, StatusCode};
 use profilarr_core::{Error, JobWaitOptions, Method};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use crate::common::{client, fixture, job_id};
 
-/// Answers every job request with `status` after `delay`, and returns the
-/// wait's result and how long it took.
+/// Waits for a job whose status is always `status`, each answer taking
+/// `delay`, and returns the transport, the wait's result and how long it took.
 async fn wait_for(
     status: &str,
     delay: Duration,
@@ -35,13 +37,73 @@ async fn wait_for(
 }
 
 fn assert_timed_out(error: &Error, options: JobWaitOptions) {
-    assert!(
-        matches!(
-            error,
-            Error::JobTimedOut { job_id: id, timeout } if *id == job_id(45) && *timeout == options.timeout()
-        ),
-        "{error:?}"
+    assert_matches!(
+        error,
+        Error::JobTimedOut { job_id: id, timeout }
+            if *id == job_id(45) && *timeout == options.timeout()
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn wait_polls_until_the_job_succeeds() {
+    let options = JobWaitOptions::new(Duration::from_secs(2), Duration::from_secs(10)).unwrap();
+    let upstream = InMemory::new();
+    for body in ["get_job.queued", "get_job.running", "get_job"] {
+        upstream.respond(
+            Method::GET,
+            "/api/v1/jobs/{id}",
+            Canned::json(&fixture(body)),
+        );
+    }
+
+    let started = Instant::now();
+    let job = client(&upstream)
+        .jobs()
+        .wait(job_id(44), options)
+        .await
+        .unwrap();
+
+    assert_eq!(job.status, JobStatus::Success);
+    assert_eq!(upstream.requests().len(), 3);
+    assert_eq!(started.elapsed(), options.poll_interval() * 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn wait_returns_the_error_of_a_failed_poll() {
+    let upstream = InMemory::new();
+    for response in [
+        Canned::json(&fixture("get_job.running")),
+        Canned::status(StatusCode::INTERNAL_SERVER_ERROR),
+    ] {
+        upstream.respond(Method::GET, "/api/v1/jobs/{id}", response);
+    }
+
+    let error = client(&upstream)
+        .jobs()
+        .wait(job_id(44), JobWaitOptions::default())
+        .await
+        .unwrap_err();
+
+    assert_matches!(error, Error::Api(api) if api.status() == 500);
+    assert_eq!(upstream.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn a_cancelled_job_ends_the_wait_with_its_id() {
+    let upstream = InMemory::new();
+    upstream.respond(
+        Method::GET,
+        "/api/v1/jobs/{id}",
+        Canned::json(&fixture("get_job.cancelled")),
+    );
+
+    let error = client(&upstream)
+        .jobs()
+        .wait(job_id(44), JobWaitOptions::default())
+        .await
+        .unwrap_err();
+
+    assert_matches!(error, Error::JobCancelled { job_id: id } if id == job_id(44));
 }
 
 #[tokio::test]

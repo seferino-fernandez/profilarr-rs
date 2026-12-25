@@ -39,7 +39,8 @@ if let Some(job_id) = created.job_id {
 
 Without the configuration loader, build a client with [`ProfilarrClient::builder`].
 A client built without an API key is keyless: `system().health()` works, and
-every other operation returns `Error::MissingApiKey` without sending a request.
+every other typed operation returns `Error::MissingApiKey` without sending a
+request.
 
 ```rust
 use std::time::Duration;

@@ -4,9 +4,9 @@ use std::io::{self, IsTerminal, Read, Write};
 
 /// An output stream that reports whether it is a terminal.
 ///
-/// Tables fit the width of a terminal, and output is coloured only on one, so
-/// a test can fake a terminal by overriding [`Output::is_terminal`] and
-/// [`Output::terminal_width`].
+/// Tables fit the width of a terminal, and output is coloured on one unless the
+/// environment says otherwise, so a test can fake a terminal by overriding
+/// [`Output::is_terminal`] and [`Output::terminal_width`].
 pub trait Output: Write {
     /// Whether the stream is an interactive terminal. Defaults to `false`.
     fn is_terminal(&self) -> bool {

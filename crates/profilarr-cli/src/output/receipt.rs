@@ -45,7 +45,8 @@ impl Noun {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Receipt {
     operation: &'static str,
-    target: Option<(Noun, Vec<Value>)>,
+    /// The IDs touched, as a JSON array, and what they identify.
+    target: Option<(Noun, Value)>,
     count: usize,
     queued: bool,
 }
@@ -61,7 +62,7 @@ impl Receipt {
         Self {
             operation,
             count: ids.len(),
-            target: Some((noun, ids)),
+            target: Some((noun, Value::Array(ids))),
             queued: false,
         }
     }
@@ -95,7 +96,7 @@ impl Receipt {
     fn row(&self, medium: Medium) -> Vec<String> {
         let mut row = vec![self.operation.to_owned()];
         if let Some((_, ids)) = &self.target {
-            row.push(cell(Some(&Value::Array(ids.clone())), medium));
+            row.push(cell(Some(ids), medium));
         }
         row.push(self.count.to_string());
         row.push(cell(Some(&Value::Bool(self.queued)), medium));

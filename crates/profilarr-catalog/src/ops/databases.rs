@@ -130,7 +130,8 @@ pub struct CreateDatabaseParams {
     /// Git repository URL.
     #[cfg_attr(feature = "cli", arg(long))]
     pub repository_url: String,
-    /// Branch to clone; omit to use the remote default.
+    /// Branch to clone; omit to use the remote default, or `v2` for
+    /// Dictionarry-Hub/database.
     #[cfg_attr(feature = "cli", arg(long))]
     pub branch: Option<String>,
     /// GitHub personal access token; needs a Git author name and email.

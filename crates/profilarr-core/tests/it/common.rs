@@ -1,5 +1,7 @@
 //! Fixtures and in-memory client setup shared by the suite.
 
+use std::assert_matches;
+
 use profilarr_core::models::{AnnouncementId, BackupName, BackupUploadName, DatabaseId, JobId};
 use profilarr_core::testing::{InMemory, RecordedBody, RecordedRequest};
 use profilarr_core::{Error, Method, ProfilarrClient, ProfilarrClientBuilder, SecretString};
@@ -69,9 +71,10 @@ pub(super) const FORBIDDEN_FALLBACK: &str =
 
 /// Asserts that `error` is [`Error::Forbidden`] carrying `expected`.
 pub(super) fn assert_forbidden(error: &Error, expected: &str) {
-    assert!(
-        matches!(error, Error::Forbidden { message } if message == expected),
-        "expected Forbidden({expected:?}), got {error:?}"
+    assert_matches!(
+        error,
+        Error::Forbidden { message } if message == expected,
+        "expected {expected:?}"
     );
 }
 

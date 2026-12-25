@@ -68,8 +68,8 @@ impl OneShot {
         reason = "a panic in the serving thread is a broken test"
     )]
     pub(crate) fn request(self) -> String {
-        // Unblocks the listener when the CLI never connected; otherwise it
-        // stays queued and is never read.
+        // Unblocks the listener when the CLI never connected; otherwise the
+        // listener has closed or nothing accepts this connection.
         drop(TcpStream::connect(self.address));
         self.served.join().unwrap()
     }

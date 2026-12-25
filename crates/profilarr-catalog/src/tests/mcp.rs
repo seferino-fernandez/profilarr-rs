@@ -1,11 +1,14 @@
 //! The MCP walk of the catalogue: exactly the operations with an MCP face.
 
-use profilarr_core::testing::{Canned, InMemory};
-use profilarr_core::{Error, Method, ProfilarrClient, SecretString};
-use serde_json::json;
+use std::assert_matches;
 
+use profilarr_core::testing::{Canned, InMemory};
+use profilarr_core::{Error, Method};
+use serde_json::{Value, json};
+
+use super::operations::client;
 use crate::mcp::McpOperation;
-use crate::ops::{NoParams, system};
+use crate::ops::{NoParams, announcements, system};
 use crate::{Operation, Visitor, visit};
 
 #[test]
@@ -17,13 +20,12 @@ fn the_mcp_walk_visits_exactly_the_operations_with_an_mcp_face() {
     }
     impl Visitor for Walk {
         fn operation<O: Operation>(&mut self) {
-            if let Some(face) = O::SPEC.adapters.mcp() {
-                self.faces.push(face.name);
+            if O::SPEC.adapters.mcp().is_some() {
+                self.faces.push(O::SPEC.name);
             }
         }
         fn mcp<O: McpOperation>(&mut self) {
-            self.tools
-                .extend(O::SPEC.adapters.mcp().map(|face| face.name));
+            self.tools.push(O::SPEC.name);
         }
     }
     let mut walk = Walk::default();
@@ -32,53 +34,49 @@ fn the_mcp_walk_visits_exactly_the_operations_with_an_mcp_face() {
     assert_eq!(walk.tools.len(), 18);
 }
 
-fn client(upstream: &InMemory) -> ProfilarrClient {
-    ProfilarrClient::builder()
-        .api_key(SecretString::from("test-key"))
-        .transport(upstream.clone())
-        .build()
-        .unwrap()
-}
-
 #[tokio::test]
 async fn a_list_tool_wraps_its_items_with_their_count() {
     let upstream = InMemory::new();
-    upstream.respond(Method::GET, "/api/v1/arr", Canned::json(&json!([])));
+    let notice = |id: &str| {
+        json!({
+            "id": id,
+            "title": "API migration",
+            "severity": "warning",
+            "publishedAt": "2026-07-21T12:00:00Z"
+        })
+    };
+    upstream.respond(
+        Method::GET,
+        "/api/v1/announcements",
+        Canned::json(&json!([notice("first"), notice("second")])),
+    );
 
-    let result = crate::ops::arr::List::handle_tool(&client(&upstream), (NoParams {}, false))
+    let result = announcements::List::handle_tool(&client(&upstream), (NoParams {}, false))
         .await
         .unwrap();
 
-    assert_eq!(
-        serde_json::to_value(result).unwrap(),
-        json!({"items": [], "count": 0})
-    );
+    let result = serde_json::to_value(result).unwrap();
+    assert_eq!(result["count"], 2);
+    let ids = result["items"].as_array().unwrap().iter();
+    let ids: Vec<&Value> = ids.map(|item| &item["id"]).collect();
+    assert_eq!(ids, ["first", "second"]);
+}
+
+/// The OpenAPI tool's result when Profilarr serves `document`.
+async fn openapi_summary(document: &Value) -> profilarr_core::Result<crate::mcp::OpenApiSummary> {
+    let upstream = InMemory::new();
+    upstream.respond(Method::GET, "/api/v1/openapi.json", Canned::json(document));
+    system::Openapi::handle_tool(&client(&upstream), (NoParams {}, ())).await
 }
 
 #[tokio::test]
-async fn the_openapi_tool_returns_a_summary_and_rejects_a_document_without_info() {
-    let upstream = InMemory::new();
-    upstream.respond(
-        Method::GET,
-        "/api/v1/openapi.json",
-        Canned::json(&json!({
-            "info": {"title": "Profilarr", "version": "2.0.0"},
-            "paths": {"/api/v1/health": {"get": {}}}
-        })),
-    );
-    upstream.respond(
-        Method::GET,
-        "/api/v1/openapi.json",
-        Canned::json(&json!({"paths": {}})),
-    );
-    let client = client(&upstream);
-
-    let summary = system::Openapi::handle_tool(&client, (NoParams {}, ()))
-        .await
-        .unwrap();
-    let failure = system::Openapi::handle_tool(&client, (NoParams {}, ()))
-        .await
-        .unwrap_err();
+async fn the_openapi_tool_returns_a_summary() {
+    let summary = openapi_summary(&json!({
+        "info": {"title": "Profilarr", "version": "2.0.0"},
+        "paths": {"/api/v1/health": {"get": {}}}
+    }))
+    .await
+    .unwrap();
 
     assert_eq!(
         serde_json::to_value(summary).unwrap(),
@@ -89,14 +87,15 @@ async fn the_openapi_tool_returns_a_summary_and_rejects_a_document_without_info(
             "operations": ["GET /api/v1/health"]
         })
     );
-    assert!(
-        matches!(
-            failure,
-            Error::Deserialization {
-                endpoint: "/api/v1/openapi.json",
-                ..
-            }
-        ),
-        "{failure:?}"
+}
+
+#[tokio::test]
+async fn the_openapi_tool_rejects_a_document_without_info() {
+    assert_matches!(
+        openapi_summary(&json!({"paths": {}})).await,
+        Err(Error::Deserialization {
+            endpoint: "/api/v1/openapi.json",
+            ..
+        })
     );
 }

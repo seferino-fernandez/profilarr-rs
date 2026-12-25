@@ -89,12 +89,17 @@ mod tests {
     }
 
     #[test]
-    fn flag_rejects_other_values() {
-        for wire in [json!(2), json!(-1), json!(true), json!("1")] {
+    fn flag_rejects_other_integers_naming_the_accepted_ones() {
+        for wire in [2, -1] {
             let error = serde_json::from_value::<Flagged>(json!({ "flag": wire })).unwrap_err();
-            if wire.is_i64() {
-                assert!(error.to_string().contains("0 or 1"), "{error}");
-            }
+            assert!(error.to_string().contains("0 or 1"), "{error}");
+        }
+    }
+
+    #[test]
+    fn flag_rejects_values_that_are_not_integers() {
+        for wire in [json!(true), json!("1")] {
+            serde_json::from_value::<Flagged>(json!({ "flag": wire })).unwrap_err();
         }
     }
 

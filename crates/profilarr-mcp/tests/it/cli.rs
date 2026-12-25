@@ -107,7 +107,7 @@ fn a_bad_config_prints_one_public_line_and_exits_1() {
 }
 
 #[test]
-fn an_invalid_configured_log_level_warns_once_and_serves() {
+fn an_invalid_configured_log_level_warns_once_and_still_starts() {
     let (_directory, config) = config_file("[log]\nlevel = \"loud\"\n");
     let output = run_with_config(&config, &[]).get_output().clone();
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -365,10 +365,8 @@ fn completions_for_a_reader_that_is_gone_are_a_success() {
 
 #[test]
 fn man_pages_that_cannot_be_written_name_the_directory() {
-    let directory = tempfile::tempdir().unwrap();
-    let file = directory.path().join("file");
-    std::fs::write(&file, b"").unwrap();
-    let pages = file.join("man1");
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let pages = file.path().join("man1");
     profilarr_mcp()
         .arg("man")
         .arg(&pages)

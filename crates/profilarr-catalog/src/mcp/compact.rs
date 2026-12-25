@@ -397,7 +397,8 @@ pub struct CompactStatusArr {
     pub arr_type: ArrType,
     /// Whether it takes part in synchronization.
     pub enabled: bool,
-    /// Configuration drift; absent before the first drift check.
+    /// Configuration drift; absent before the first drift check, and always
+    /// absent on Profilarr 2.3.1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drift: Option<CompactStatusArrDrift>,
 }

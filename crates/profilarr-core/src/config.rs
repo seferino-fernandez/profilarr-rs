@@ -8,19 +8,18 @@
 //! Secret files are read at load time and have leading and trailing whitespace
 //! removed.
 
-use crate::BaseUrl;
-use crate::Result;
+use std::num::NonZeroU64;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use secrecy::{ExposeSecret, SecretString};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+
 use crate::client::{DEFAULT_BASE_URL, DEFAULT_TIMEOUT, DEFAULT_TRANSFER_TIMEOUT};
 use crate::env::{self, Env, SystemEnv, env_non_empty, env_parse, env_text};
 use crate::error::{ConfigError, Error};
-use secrecy::ExposeSecret;
-use secrecy::SecretString;
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
-use std::num::NonZeroU64;
-use std::path::Path;
-use std::path::PathBuf;
-use std::time::Duration;
+use crate::{BaseUrl, Result};
 
 const SECONDS: &str = "a whole number of seconds above zero";
 
@@ -159,7 +158,7 @@ pub enum ConfigPathSource {
 #[derive(Debug, Default, Deserialize)]
 struct ConfigFile {
     base_url: Option<String>,
-    api_key: Option<String>,
+    api_key: Option<SecretString>,
     api_key_file: Option<String>,
     #[serde(default)]
     log: LogFile,
@@ -226,6 +225,9 @@ impl Config {
     ///
     /// This method has the same precedence as [`Config::load`] but reads
     /// variables through `env`, which is useful for embedding and tests.
+    /// The default locations stay those of the current user: unless
+    /// `overrides` or `PROFILARR_CONFIG` in `env` names a file, the user's
+    /// own configuration is loaded.
     ///
     /// # Errors
     ///
@@ -380,7 +382,7 @@ fn non_empty_text(env: &impl Env, key: &str) -> Result<Option<String>> {
 /// handing over to a lower one.
 fn resolve_api_key(
     override_key: Option<SecretString>,
-    file_key: Option<String>,
+    file_key: Option<SecretString>,
     file_key_path: Option<String>,
     env: &impl Env,
 ) -> Result<Option<SecretString>> {
@@ -396,7 +398,7 @@ fn resolve_api_key(
     } else {
         match (file_key, file_key_path) {
             (Some(_), Some(_)) => return Err(Error::Config(ConfigError::ApiKeySourceConflict)),
-            (Some(key), None) => (SecretString::from(key), "api_key"),
+            (Some(key), None) => (key, "api_key"),
             (None, Some(path)) => (read_secret_file("api_key_file", path)?, "api_key_file"),
             (None, None) => return Ok(None),
         }
@@ -541,9 +543,11 @@ fn read_secret_file(var: &'static str, path: String) -> Result<SecretString> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+    use std::fmt::Write as _;
+
     use super::*;
     use crate::env::MapEnv;
-    use std::fmt::Write as _;
 
     /// Writes `text` as `config.toml` in `directory` and returns its path.
     fn write_config(directory: &tempfile::TempDir, text: &str) -> PathBuf {
@@ -750,15 +754,12 @@ mod tests {
         let env = MapEnv::new().with("PROFILARR_API_KEY_FILE", "/nonexistent/k");
         let error = failing_config("", &env);
         let message = error.to_string();
-        assert!(
-            matches!(
-                error,
-                Error::Config(ConfigError::SecretFile {
-                    var: "PROFILARR_API_KEY_FILE",
-                    ..
-                })
-            ),
-            "{error:?}"
+        assert_matches!(
+            error,
+            Error::Config(ConfigError::SecretFile {
+                var: "PROFILARR_API_KEY_FILE",
+                ..
+            })
         );
         assert!(message.contains("PROFILARR_API_KEY_FILE"), "{message}");
         assert!(message.contains("/nonexistent/k"), "{message}");
@@ -767,10 +768,7 @@ mod tests {
     #[test]
     fn toml_value_and_file_conflict_errors() {
         let error = failing_config("api_key = 'a'\napi_key_file = 'b'", &MapEnv::new());
-        assert!(
-            matches!(error, Error::Config(ConfigError::ApiKeySourceConflict)),
-            "{error:?}"
-        );
+        assert_matches!(error, Error::Config(ConfigError::ApiKeySourceConflict));
     }
 
     /// Renders an error and its source chain the way `{:#}` chain printers do.
@@ -981,10 +979,7 @@ mod tests {
     fn loaded_invalid_api_key_is_structured() {
         let config = load("", &MapEnv::new().with("PROFILARR_API_KEY", "invalid\nkey"));
         let error = crate::ProfilarrClient::from_config(&config).err().unwrap();
-        assert!(matches!(
-            error,
-            Error::Config(ConfigError::InvalidApiKey { .. })
-        ));
+        assert_matches!(error, Error::Config(ConfigError::InvalidApiKey { .. }));
     }
 
     #[test]
@@ -1042,10 +1037,10 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let missing = directory.path().join("typo.toml");
         let err = Config::load_with_env(at(&missing), &MapEnv::new()).unwrap_err();
-        assert!(matches!(
+        assert_matches!(
             &err,
             Error::Config(ConfigError::FileNotFound { var: None, .. })
-        ));
+        );
         assert_eq!(
             err.to_string(),
             format!("config file {} does not exist", missing.display())
@@ -1071,10 +1066,7 @@ mod tests {
         let missing = directory.path().join("typo.toml");
         let env = MapEnv::new().with("PROFILARR_CONFIG", missing.to_string_lossy().into_owned());
         let err = Config::load_with_env(ConfigOverrides::default(), &env).unwrap_err();
-        assert!(matches!(
-            &err,
-            Error::Config(ConfigError::FileNotFound { .. })
-        ));
+        assert_matches!(&err, Error::Config(ConfigError::FileNotFound { .. }));
         assert_eq!(
             err.to_string(),
             format!(
@@ -1108,10 +1100,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let missing = write_config(&directory, "").join("x.toml");
         let err = Config::load_with_env(at(&missing), &MapEnv::new()).unwrap_err();
-        assert!(matches!(
-            &err,
-            Error::Config(ConfigError::FileNotFound { .. })
-        ));
+        assert_matches!(&err, Error::Config(ConfigError::FileNotFound { .. }));
         assert!(err.to_string().contains(&missing.display().to_string()));
     }
 
@@ -1215,10 +1204,7 @@ mod tests {
     fn unreadable_explicit_config_file_keeps_io_error() {
         let directory = tempfile::tempdir().unwrap();
         let err = Config::load_with_env(at(directory.path()), &MapEnv::new()).unwrap_err();
-        assert!(
-            matches!(err, Error::Config(ConfigError::Read { .. })),
-            "got {err:?}"
-        );
+        assert_matches!(err, Error::Config(ConfigError::Read { .. }));
     }
 
     #[test]

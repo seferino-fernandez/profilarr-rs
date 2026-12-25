@@ -21,11 +21,13 @@ wire_enum! {
     /// Parsing accepts only the exact lowercase wire spelling.
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::{Error, models::ConflictStrategy};
     ///
     /// let value = ConflictStrategy::Override;
     /// assert_eq!(value.to_string().parse::<ConflictStrategy>()?, value);
-    /// assert!(matches!("Override".parse::<ConflictStrategy>(), Err(Error::InvalidInput { .. })));
+    /// assert_matches!("Override".parse::<ConflictStrategy>(), Err(Error::InvalidInput { .. }));
     /// # Ok::<(), Error>(())
     /// ```
     #[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Hash)]
@@ -146,7 +148,9 @@ pub struct CreateDatabaseInput {
     pub name: String,
     /// Selects the Git repository to clone.
     pub repository_url: String,
-    /// Selects a branch, or uses the remote's default branch when absent.
+    /// Selects a branch. When absent, Profilarr uses `v2` for
+    /// `Dictionarry-Hub/database` and the remote's default branch for any
+    /// other repository.
     pub branch: Option<String>,
     /// Supplies a personal access token for private access or pushes. Profilarr
     /// then also requires [`Self::git_user_name`] and [`Self::git_user_email`].
@@ -172,9 +176,9 @@ pub struct CreateDatabaseInput {
 impl CreateDatabaseInput {
     /// Creates an input that uses manual synchronization and the server's conflict default.
     ///
-    /// Automatic pulls and local user operations start disabled. The remote's
-    /// default branch is used until [`Self::branch`] is set. The conflict strategy
-    /// is omitted so Profilarr applies its `override` default.
+    /// Automatic pulls and local user operations start disabled. Profilarr picks
+    /// the branch until [`Self::branch`] is set. The conflict strategy is
+    /// omitted so Profilarr applies its `override` default.
     ///
     /// # Examples
     ///
@@ -263,11 +267,13 @@ impl UpdateDatabaseInput {
     /// Checks that at least one database field is present.
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::{Error, models::UpdateDatabaseInput};
     ///
     /// let input = UpdateDatabaseInput { auto_pull: Some(false), ..Default::default() };
     /// input.validate()?;
-    /// assert!(matches!(UpdateDatabaseInput::default().validate(), Err(Error::InvalidInput { field: "database update", .. })));
+    /// assert_matches!(UpdateDatabaseInput::default().validate(), Err(Error::InvalidInput { field: "database update", .. }));
     /// # Ok::<(), Error>(())
     /// ```
     ///
@@ -308,6 +314,8 @@ pub struct SyncTriggerResponse {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     /// A `DatabaseInstance` as `GET /api/v1/databases/{id}` returns it.
@@ -437,20 +445,20 @@ mod tests {
     #[test]
     fn database_id_rejects_zero_and_negative_values() {
         for value in [0, -1, i64::MIN] {
-            assert!(matches!(
+            assert_matches!(
                 DatabaseId::try_from(value),
                 Err(crate::Error::InvalidInput {
                     field: "database id",
                     ..
                 })
-            ));
-            assert!(matches!(
+            );
+            assert_matches!(
                 value.to_string().parse::<DatabaseId>(),
                 Err(crate::Error::InvalidInput {
                     field: "database id",
                     ..
                 })
-            ));
+            );
             serde_json::from_value::<DatabaseId>(serde_json::json!(value)).unwrap_err();
         }
         for value in ["", "abc", "1.5", "+-1"] {
@@ -512,13 +520,13 @@ mod tests {
     fn conflict_strategy_rejects_non_wire_spellings() {
         for value in ["Override", "", "never"] {
             let error = value.parse::<ConflictStrategy>().unwrap_err();
-            assert!(matches!(
+            assert_matches!(
                 &error,
                 crate::Error::InvalidInput {
                     field: "conflict_strategy",
                     ..
                 }
-            ));
+            );
             let message = error.to_string();
             assert!(message.contains(&format!("{value:?}")));
             for variant in [
@@ -533,13 +541,13 @@ mod tests {
 
     #[test]
     fn database_update_requires_a_field() {
-        assert!(matches!(
+        assert_matches!(
             UpdateDatabaseInput::default().validate(),
             Err(crate::Error::InvalidInput {
                 field: "database update",
                 ..
             })
-        ));
+        );
     }
 
     #[test]

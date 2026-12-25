@@ -16,7 +16,8 @@ pub(crate) enum OutputFormat {
 /// How wide a table may grow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TableWidth {
-    /// Every cell in full, as when stdout is a pipe or a file.
+    /// Every cell up to its first line break, as when stdout is a pipe or a
+    /// file.
     Unbounded,
     /// At most this many columns, as on a terminal of that width.
     Columns(u16),

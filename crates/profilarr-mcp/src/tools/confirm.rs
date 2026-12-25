@@ -43,6 +43,8 @@ struct SealedState {
 /// Seals confirmation requests and opens their answers.
 pub(super) struct Confirmations {
     codec: RequestStateCodec,
+    /// How long a confirmation request can be answered.
+    ttl: Duration,
     consumed: ConsumedConfirmations,
 }
 
@@ -57,6 +59,7 @@ impl Confirmations {
         // The key has exactly `RequestStateCodec::MIN_KEY_LENGTH` bytes.
         Self {
             codec: RequestStateCodec::new_unchecked(key.to_vec()),
+            ttl: SEAL_TTL,
             consumed: ConsumedConfirmations::default(),
         }
     }
@@ -83,7 +86,7 @@ impl Confirmations {
             .seal_json_with(
                 &state,
                 &SealOptions::new()
-                    .ttl(SEAL_TTL)
+                    .ttl(self.ttl)
                     .associated_data(tool_name.as_bytes()),
             )
             .map_err(|error| {
@@ -427,6 +430,26 @@ mod tests {
             .verify(&sealed, &request, &arguments)
             .expect_err("tampered state must be rejected");
         assert!(error.starts_with("confirmation_invalid:"), "{error}");
+    }
+
+    #[test]
+    fn an_expired_confirmation_is_rejected() {
+        let confirmations = Confirmations {
+            ttl: Duration::from_millis(1),
+            ..Confirmations::new()
+        };
+        let request = request("profilarr_delete_database", accept());
+        let arguments = json!({"id": 7});
+        let sealed = sealed_for(&confirmations, &request, &arguments);
+        std::thread::sleep(Duration::from_millis(20));
+
+        assert_eq!(
+            confirmations.verify(&sealed, &request, &arguments),
+            Err(
+                "confirmation_invalid: stale or invalid confirmation state; call the tool again"
+                    .to_string()
+            )
+        );
     }
 
     #[test]

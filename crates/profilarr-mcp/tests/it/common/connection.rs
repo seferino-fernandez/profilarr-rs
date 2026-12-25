@@ -98,6 +98,11 @@ impl McpConnection {
     /// carrying its id, skipping any notification sent first.
     pub(crate) async fn request(&mut self, method: &str, params: Value) -> Value {
         let id = self.start(method, params).await;
+        self.response_to(id).await
+    }
+
+    /// The response to the request `id`, skipping any message sent first.
+    pub(crate) async fn response_to(&mut self, id: u64) -> Value {
         loop {
             let message = self.next().await;
             if message["id"] == json!(id) {

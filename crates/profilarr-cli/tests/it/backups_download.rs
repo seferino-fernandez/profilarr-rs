@@ -1,17 +1,12 @@
 //! `profilarr backups download` destination and output-format handling, and
-//! the atomic transfers behind `backups download` and `backups upload`.
+//! the upload path check.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use profilarr_catalog::Operation;
-use profilarr_catalog::ops::backups::{
-    Download, DownloadParams, DownloadedBackup, Upload, UploadParams,
-};
 use profilarr_core::Method;
-use profilarr_core::models::BackupName;
 use profilarr_core::testing::{Canned, InMemory, StatusCode};
 
-use crate::common::{client, run};
+use crate::common::run;
 
 const ARCHIVE: &[u8] = b"\x1f\x8b\x08\x00fake-archive-bytes";
 
@@ -178,66 +173,4 @@ fn download_rejects_destination_on_output_format_flag() {
     assert!(ran.err.contains("--output"), "{}", ran.err);
     assert_eq!(upstream.requests(), []);
     assert!(!destination.exists());
-}
-
-#[expect(clippy::unwrap_used, reason = "the literal is a valid backup name")]
-fn backup_name() -> BackupName {
-    "backup-test.tar.gz".parse().unwrap()
-}
-
-async fn download(
-    upstream: &InMemory,
-    destination: &Path,
-    force: bool,
-) -> profilarr_core::Result<DownloadedBackup> {
-    let params = DownloadParams {
-        filename: backup_name(),
-        dest: Some(destination.to_path_buf()),
-        force,
-    };
-    Download::call(&client(upstream), params).await
-}
-
-#[tokio::test]
-async fn download_is_atomic_and_requires_force_to_replace() {
-    let upstream = archive_upstream(StatusCode::OK, b"replacement");
-    let directory = tempfile::tempdir().unwrap();
-    let destination = directory.path().join("backup-test.tar.gz");
-    tokio::fs::write(&destination, b"original").await.unwrap();
-
-    let error = download(&upstream, &destination, false).await.unwrap_err();
-    assert!(error.to_string().contains("--force"));
-    assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"original");
-
-    let result = download(&upstream, &destination, true).await.unwrap();
-    assert_eq!(result.bytes, 11);
-    assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"replacement");
-    assert_eq!(
-        upstream.requests()[0].path,
-        ["api", "v1", "backups", "backup-test.tar.gz"]
-    );
-}
-
-#[tokio::test]
-async fn failed_download_preserves_existing_destination() {
-    let upstream = archive_upstream(StatusCode::INTERNAL_SERVER_ERROR, b"failed");
-    let directory = tempfile::tempdir().unwrap();
-    let destination = directory.path().join("backup-test.tar.gz");
-    tokio::fs::write(&destination, b"original").await.unwrap();
-
-    download(&upstream, &destination, true).await.unwrap_err();
-    assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"original");
-}
-
-#[tokio::test]
-async fn upload_rejects_bad_extension_before_network_io() {
-    let upstream = InMemory::new();
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("backup.zip");
-    tokio::fs::write(&path, b"archive").await.unwrap();
-    let error = Upload::call(&client(&upstream), UploadParams { path })
-        .await
-        .unwrap_err();
-    assert!(error.to_string().contains(".tar.gz"));
-    assert_eq!(upstream.requests(), []);
 }

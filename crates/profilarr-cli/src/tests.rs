@@ -270,8 +270,10 @@ fn wait_help_defaults_match_core() {
                 .find(|arg| arg.get_long() == Some(flag))
                 .unwrap();
             let help = argument.get_help().unwrap().to_string();
-            assert!(
-                help.contains(&format!("default: {seconds}")),
+            let (_, default) = help.split_once("(default: ").unwrap();
+            assert_eq!(
+                default.split([';', ')']).next(),
+                Some(&*seconds.to_string()),
                 "{group} {} --{flag}: {help}",
                 command.get_name()
             );
@@ -285,24 +287,33 @@ fn the_top_level_names_are_the_groups_shortcuts_and_local_commands() {
 
     use crate::cli::Command;
 
-    for name in [
-        "system",
-        "settings",
+    let expected = [
+        "announcements",
         "arr-instances",
-        "health",
-        "status",
+        "backups",
         "completions",
+        "databases",
+        "health",
+        "jobs",
         "man",
-    ] {
+        "settings",
+        "status",
+        "system",
+    ];
+    let updatable = Command::augment_subcommands_for_update(clap::Command::new("profilarr"));
+    for command in [Cli::command(), updatable] {
+        let mut names: Vec<&str> = command
+            .get_subcommands()
+            .map(clap::Command::get_name)
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, expected);
+    }
+    for name in expected {
         assert!(Command::has_subcommand(name), "{name}");
     }
     for name in ["config", "openapi", "arr", "list"] {
         assert!(!Command::has_subcommand(name), "{name}");
-    }
-    let updatable = Command::augment_subcommands_for_update(clap::Command::new("profilarr"));
-    assert_eq!(updatable.get_name(), "profilarr");
-    for name in ["settings", "health", "man"] {
-        assert!(updatable.find_subcommand(name).is_some(), "{name}");
     }
 }
 
@@ -383,7 +394,7 @@ fn a_job_still_queued_when_the_wait_times_out_exits_4() {
         ],
         client,
     );
-    assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(4)));
+    assert_eq!(code, ExitCode::from(4));
     assert_eq!(out, "");
     assert_eq!(
         err,

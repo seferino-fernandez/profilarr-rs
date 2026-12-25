@@ -1,5 +1,7 @@
 //! Exercises client construction and the raw request builder.
 
+use std::assert_matches;
+
 use profilarr_core::testing::{Canned, InMemory, RecordedBody, RecordedRequest, StatusCode};
 use profilarr_core::{ConfigError, Error, Method, ProfilarrClient, SecretString};
 use serde_json::{Value, json};
@@ -12,7 +14,7 @@ async fn keyless_client_refuses_authenticated_calls_before_sending() {
 
     let error = keyless(&upstream).databases().list().await.unwrap_err();
 
-    assert!(matches!(error, Error::MissingApiKey), "{error:?}");
+    assert_matches!(error, Error::MissingApiKey);
     assert_eq!(upstream.requests(), []);
 }
 
@@ -23,10 +25,7 @@ fn build_rejects_a_blank_api_key() {
             .api_key(SecretString::from(key))
             .build()
             .unwrap_err();
-        assert!(
-            matches!(error, Error::Config(ConfigError::InvalidApiKey { .. })),
-            "{error:?}"
-        );
+        assert_matches!(error, Error::Config(ConfigError::InvalidApiKey { .. }));
     }
 }
 
@@ -38,10 +37,7 @@ fn build_rejects_a_blank_api_key_with_an_in_memory_transport() {
         .build()
         .unwrap_err();
 
-    assert!(
-        matches!(error, Error::Config(ConfigError::InvalidApiKey { .. })),
-        "{error:?}"
-    );
+    assert_matches!(error, Error::Config(ConfigError::InvalidApiKey { .. }));
 }
 
 #[test]
@@ -101,41 +97,42 @@ async fn raw_request_reports_an_unserializable_body_before_sending() {
         .await
         .unwrap_err();
 
-    assert!(
-        matches!(error, Error::InvalidInput { field: "body", .. }),
-        "{error:?}"
-    );
+    assert_matches!(error, Error::InvalidInput { field: "body", .. });
     assert_eq!(upstream.requests(), []);
 }
 
 #[tokio::test]
-async fn raw_request_returns_bytes_and_accepts_empty_bodies() {
+async fn raw_request_returns_the_body_as_received() {
     let upstream = InMemory::new();
     upstream.respond(
         Method::GET,
         "raw request",
         Canned::status(StatusCode::OK).with_body("not json"),
     );
+
+    let bytes = client(&upstream)
+        .request(Method::GET, ["raw"])
+        .send_bytes()
+        .await
+        .unwrap();
+
+    assert_eq!(bytes.as_ref(), b"not json");
+}
+
+#[tokio::test]
+async fn raw_request_accepts_an_empty_body() {
+    let upstream = InMemory::new();
     upstream.respond(
         Method::DELETE,
         "raw request",
         Canned::status(StatusCode::NO_CONTENT),
     );
-    let client = client(&upstream);
 
-    let bytes = client
-        .request(Method::GET, ["raw"])
-        .send_bytes()
-        .await
-        .unwrap();
-    client
+    client(&upstream)
         .request(Method::DELETE, ["raw"])
         .send_empty()
         .await
         .unwrap();
-
-    assert_eq!(bytes.as_ref(), b"not json");
-    assert_eq!(upstream.requests().len(), 2);
 }
 
 #[test]
@@ -161,10 +158,7 @@ async fn raw_request_rejects_dot_segments_before_sending() {
             .send::<Value>()
             .await
             .unwrap_err();
-        assert!(
-            matches!(error, Error::InvalidInput { field: "path", .. }),
-            "{error:?}"
-        );
+        assert_matches!(error, Error::InvalidInput { field: "path", .. });
     }
     assert_eq!(upstream.requests(), []);
 }
@@ -184,15 +178,12 @@ async fn raw_request_names_itself_in_decode_errors() {
         .await
         .unwrap_err();
 
-    assert!(
-        matches!(
-            error,
-            Error::Deserialization {
-                endpoint: "raw request",
-                ..
-            }
-        ),
-        "{error:?}"
+    assert_matches!(
+        error,
+        Error::Deserialization {
+            endpoint: "raw request",
+            ..
+        }
     );
 }
 
@@ -223,7 +214,7 @@ async fn raw_request_maps_unsuccessful_statuses() {
     };
     assert_eq!(api.status(), 500);
     assert_eq!(api.message(), "test-key boom");
-    assert!(matches!(empty, Error::Api(_)), "{empty:?}");
+    assert_matches!(empty, Error::Api(_));
 }
 
 #[tokio::test]
@@ -241,10 +232,10 @@ async fn in_memory_serves_responses_in_order_and_repeats_the_last() {
     );
     let client = client(&upstream);
 
-    assert!(matches!(
+    assert_matches!(
         client.arr().list().await.unwrap_err(),
         Error::Api(api) if api.status() == 503
-    ));
+    );
     assert_eq!(client.arr().list().await.unwrap(), []);
     assert_eq!(client.clone().arr().list().await.unwrap(), []);
     assert_eq!(upstream.requests().len(), 3);
@@ -274,14 +265,11 @@ async fn in_memory_reports_a_header_http_cannot_carry() {
 
     let error = client(&upstream).arr().list().await.unwrap_err();
 
-    assert!(
-        matches!(
-            error,
-            Error::InvalidInput {
-                field: "canned header",
-                ..
-            }
-        ),
-        "{error:?}"
+    assert_matches!(
+        error,
+        Error::InvalidInput {
+            field: "canned header",
+            ..
+        }
     );
 }

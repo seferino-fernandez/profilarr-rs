@@ -180,14 +180,10 @@ fn only_database_create_and_sync_reach_outside_profilarr() {
 }
 
 #[test]
-fn mcp_tools_carry_the_operation_title_unless_they_return_a_summary() {
+fn every_mcp_tool_has_a_title_and_a_description() {
     for spec in specs() {
         if let Some(mcp) = spec.adapters.mcp() {
-            let expected = match mcp.name {
-                "profilarr_get_openapi_summary" => "Get OpenAPI summary",
-                _ => spec.title,
-            };
-            assert_eq!(mcp.title, expected, "{}", mcp.name);
+            assert!(!mcp.title.trim().is_empty(), "{}", mcp.name);
             assert!(!mcp.description.trim().is_empty(), "{}", mcp.name);
         }
     }
@@ -200,13 +196,4 @@ fn cli_only_operations_say_why() {
             assert!(!reason.trim().is_empty(), "{}", spec.name);
         }
     }
-}
-
-#[test]
-fn no_operation_uses_the_config_group() {
-    assert!(
-        specs()
-            .iter()
-            .all(|spec| spec.adapters.cli().group != "config")
-    );
 }

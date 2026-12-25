@@ -171,7 +171,8 @@ fn build() -> Result<ProfilarrClient> {
 ```
 
 Without `.api_key(..)` the client is keyless: `client.system().health()` works
-and every other call returns `Error::MissingApiKey` without sending a request.
+and every other typed call returns `Error::MissingApiKey` without sending a
+request.
 `.http_client(..)` takes your own `reqwest::ClientBuilder`, for a proxy or a
 certificate of your own; redirects are never followed. For a route without a typed method,
 `client.request(Method::GET, ["api", "v1", "arr"]).send::<serde_json::Value>()`

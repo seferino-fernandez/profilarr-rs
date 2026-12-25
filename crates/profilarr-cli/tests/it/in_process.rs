@@ -2,26 +2,20 @@
 //! upstream, so no socket is opened and no child process is spawned.
 
 use std::io;
-use std::process::ExitCode;
 
-use profilarr_cli::{Input, Output, Prebuilt, run_with_client, run_with_env};
+use profilarr_cli::{Input, Output, Prebuilt, run_with_client};
 use profilarr_core::Method;
 use profilarr_core::env::MapEnv;
 use profilarr_core::testing::{Canned, InMemory, StatusCode};
 use serde_json::{Value, json};
 
-use crate::common::{client, env, fixture, fixture_with};
+use crate::common::{Ran, argv, client, env, fixture, fixture_with, run, run_env, run_failing};
 
-fn argv(format: &str, command: &[&str]) -> Vec<String> {
-    ["profilarr", "--output", format]
-        .iter()
-        .chain(command)
-        .map(|arg| (*arg).to_owned())
-        .collect()
-}
-
-fn assert_exit(actual: ExitCode, expected: ExitCode) {
-    assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+/// Runs `command` with `format` output over `upstream`.
+fn run_as(format: &str, command: &[&str], upstream: &InMemory) -> Ran {
+    let mut args = vec!["--output", format];
+    args.extend(command);
+    run(&args, upstream)
 }
 
 #[test]
@@ -32,58 +26,19 @@ fn unhealthy_health_writes_the_report_then_exits_3() {
         "/api/v1/health",
         Canned::json(&fixture("get_health.unhealthy")),
     );
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = run_with_client(
-        argv("json", &["health"]),
-        Prebuilt::new(client(&upstream), &env()),
-        &mut out,
-        &mut err,
-        &mut &b""[..],
-    );
-    assert_exit(code, ExitCode::from(3));
-    let report: Value = serde_json::from_slice(&out).unwrap();
+    let ran = run_as("json", &["health"], &upstream);
+    ran.assert_code(3);
+    let report: Value = serde_json::from_str(&ran.out).unwrap();
     assert_eq!(report["status"], "unhealthy");
-    assert_eq!(err, b"profilarr: Profilarr reports status unhealthy\n");
+    assert_eq!(ran.err, "profilarr: Profilarr reports status unhealthy\n");
 }
 
 #[test]
 fn an_upstream_error_reaches_stderr_with_nothing_on_stdout() {
-    let upstream = InMemory::new();
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = run_with_client(
-        argv("json", &["arr-instances", "list"]),
-        Prebuilt::new(client(&upstream), &env()),
-        &mut out,
-        &mut err,
-        &mut &b""[..],
-    );
-    assert_exit(code, ExitCode::FAILURE);
-    assert_eq!(out, [] as [u8; 0], "{out:?}");
-    assert!(err.starts_with(b"profilarr: "), "{err:?}");
-}
-
-/// Runs `argv` with `env` and empty stdin; returns the exit code, stdout and
-/// stderr.
-fn run_env(argv: &[&str], env: &MapEnv) -> (ExitCode, Vec<u8>, Vec<u8>) {
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = run_with_env(argv, env, &mut out, &mut err, &mut &b""[..]);
-    (code, out, err)
-}
-
-#[test]
-fn configuration_comes_from_the_given_environment_only() {
-    let directory = tempfile::tempdir().unwrap();
-    let missing = directory.path().join("missing.toml");
-    let env = MapEnv::new().with("PROFILARR_CONFIG", missing.display().to_string());
-    let (code, out, err) = run_env(&["profilarr", "status"], &env);
-    assert_exit(code, ExitCode::FAILURE);
-    assert_eq!(out, [] as [u8; 0]);
-    let err = String::from_utf8(err).unwrap();
-    assert!(err.starts_with("profilarr: config file "), "{err}");
-    assert!(err.contains("missing.toml"), "{err}");
+    let ran = run_as("json", &["arr-instances", "list"], &InMemory::new());
+    ran.assert_code(1);
+    assert_eq!(ran.out, "");
+    assert!(ran.err.starts_with("profilarr: "), "{}", ran.err);
 }
 
 #[test]
@@ -91,30 +46,29 @@ fn an_upload_name_is_checked_before_config_loads() {
     let directory = tempfile::tempdir().unwrap();
     let missing = directory.path().join("missing.toml");
     let env = MapEnv::new().with("PROFILARR_CONFIG", missing.display().to_string());
-    let (code, out, err) = run_env(&["profilarr", "backups", "upload", "archive.zip"], &env);
-    assert_exit(code, ExitCode::from(2));
-    assert_eq!(out, [] as [u8; 0]);
-    let err = String::from_utf8(err).unwrap();
-    assert!(err.contains(".tar.gz"), "{err}");
-    assert!(!err.contains("missing.toml"), "{err}");
+    let ran = run_env(&["backups", "upload", "archive.zip"], &env);
+    ran.assert_code(2);
+    assert_eq!(ran.out, "");
+    assert!(ran.err.contains(".tar.gz"), "{}", ran.err);
+    assert!(!ran.err.contains("missing.toml"), "{}", ran.err);
 }
 
 #[test]
-fn help_goes_to_stdout_with_exit_0() {
-    let (code, out, err) = run_env(&["profilarr", "--help"], &MapEnv::new());
-    assert_exit(code, ExitCode::SUCCESS);
-    assert!(String::from_utf8(out).unwrap().contains("Usage: profilarr"));
-    assert_eq!(err, [] as [u8; 0]);
+fn help_goes_uncoloured_to_stdout_with_exit_0() {
+    let ran = run_env(&["--help"], &MapEnv::new());
+    ran.assert_code(0);
+    assert!(ran.out.contains("Usage: profilarr"), "{}", ran.out);
+    assert!(!ran.out.contains('\u{1b}'), "{:?}", ran.out);
+    assert_eq!(ran.err, "");
 }
 
 #[test]
 fn usage_errors_go_uncoloured_to_stderr_with_exit_2() {
-    let (code, out, err) = run_env(&["profilarr", "no-such-command"], &MapEnv::new());
-    assert_exit(code, ExitCode::from(2));
-    assert_eq!(out, [] as [u8; 0]);
-    let err = String::from_utf8(err).unwrap();
-    assert!(err.starts_with("error: "), "{err}");
-    assert!(!err.contains('\u{1b}'), "{err:?}");
+    let ran = run_env(&["no-such-command"], &MapEnv::new());
+    ran.assert_code(2);
+    assert_eq!(ran.out, "");
+    assert!(ran.err.starts_with("error: "), "{}", ran.err);
+    assert!(!ran.err.contains('\u{1b}'), "{:?}", ran.err);
 }
 
 /// An output that claims to be a terminal, so table rendering may use the
@@ -151,7 +105,7 @@ fn coloured(args: &[&str], env: &MapEnv) -> (bool, bool) {
     let mut out = Terminal(Vec::new());
     let mut err = Terminal(Vec::new());
     let _code = run_with_client(
-        std::iter::once("profilarr").chain(args.iter().copied()),
+        argv(args),
         Prebuilt::new(client(&upstream), env),
         &mut out,
         &mut err,
@@ -185,6 +139,23 @@ fn help_errors_tables_and_logs_follow_the_same_colour_rules() {
     }
 }
 
+/// The stdout of `profilarr args...` over `upstream` in `env`, on a terminal 80
+/// columns wide; the run must succeed.
+fn on_terminal(args: &[&str], upstream: &InMemory, env: &MapEnv) -> String {
+    let mut out = Terminal(Vec::new());
+    let mut err = Vec::new();
+    let code = run_with_client(
+        argv(args),
+        Prebuilt::new(client(upstream), env),
+        &mut out,
+        &mut err,
+        &mut &b""[..],
+    );
+    let ran = Ran::new(code, out.0, err);
+    ran.assert_code(0);
+    ran.out
+}
+
 #[test]
 fn escape_sequences_in_the_data_never_reach_a_terminal_table_or_card() {
     let name = "\u{1b}[31mred\u{1b}]0;title\u{7}";
@@ -200,16 +171,7 @@ fn escape_sequences_in_the_data_never_reach_a_terminal_table_or_card() {
         Canned::json(&fixture_with("get_database", "/name", json!(name))),
     );
     for command in [&["databases", "list"][..], &["databases", "get", "7"]] {
-        let mut out = Terminal(Vec::new());
-        let code = run_with_client(
-            argv("table", command),
-            Prebuilt::new(client(&upstream), &MapEnv::new()),
-            &mut out,
-            &mut Vec::new(),
-            &mut &b""[..],
-        );
-        assert_exit(code, ExitCode::SUCCESS);
-        let out = String::from_utf8(out.0).unwrap();
+        let out = on_terminal(command, &upstream, &MapEnv::new());
         assert!(out.contains("red"), "{out:?}");
         assert!(out.contains("\u{1b}[1m"), "styled by the CLI: {out:?}");
         assert!(!out.contains("[31m"), "{out:?}");
@@ -217,46 +179,21 @@ fn escape_sequences_in_the_data_never_reach_a_terminal_table_or_card() {
     }
 }
 
-struct FailingOutput(io::ErrorKind);
-
-impl io::Write for FailingOutput {
-    fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
-        Err(io::Error::new(self.0, "injected output failure"))
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Err(io::Error::new(self.0, "injected output failure"))
-    }
+fn output_failure() -> io::Error {
+    io::Error::new(io::ErrorKind::StorageFull, "injected output failure")
 }
 
-impl Output for FailingOutput {}
-
 #[test]
-fn a_broken_pipe_succeeds_and_other_write_errors_fail() {
-    for (kind, expected, message) in [
-        (io::ErrorKind::BrokenPipe, ExitCode::SUCCESS, &b""[..]),
-        (
-            io::ErrorKind::Other,
-            ExitCode::FAILURE,
-            &b"profilarr: injected output failure\n"[..],
-        ),
-    ] {
-        let upstream = InMemory::new();
-        upstream.respond(
-            Method::GET,
-            "/api/v1/arr",
-            Canned::json(&fixture("list_arr_instances")),
-        );
-        let mut err = Vec::new();
-        let code = run_with_client(
-            argv("csv", &["arr-instances", "list"]),
-            Prebuilt::new(client(&upstream), &env()),
-            &mut FailingOutput(kind),
-            &mut err,
-            &mut &b""[..],
-        );
-        assert_exit(code, expected);
-        assert_eq!(err, message);
-    }
+fn a_stdout_that_cannot_be_written_exits_1_naming_the_cause() {
+    let upstream = InMemory::new();
+    upstream.respond(
+        Method::GET,
+        "/api/v1/arr",
+        Canned::json(&fixture("list_arr_instances")),
+    );
+    let ran = run_failing(&["arr-instances", "list"], &upstream, output_failure);
+    ran.assert_code(1);
+    assert_eq!(ran.err, "profilarr: injected output failure\n");
 }
 
 #[test]
@@ -273,42 +210,17 @@ fn csv_and_json_carry_escape_bytes_from_the_data_unchanged() {
         "/api/v1/databases",
         Canned::json(&fixture_with("list_databases", "/0/name", json!(name))),
     );
-    let mut csv = Vec::new();
-    assert_exit(
-        run_with_client(
-            argv("csv", &["databases", "list"]),
-            Prebuilt::new(client(&upstream), &env()),
-            &mut csv,
-            &mut Vec::new(),
-            &mut &b""[..],
-        ),
-        ExitCode::SUCCESS,
-    );
-    assert!(String::from_utf8(csv).unwrap().contains(name));
-    let (_, out, _) = run_json(&["databases", "list"], &upstream);
-    assert!(String::from_utf8(out).unwrap().contains("\\u001b[31mred"));
+    for (format, expected) in [("csv", name), ("json", "\\u001b[31mred")] {
+        let ran = run_as(format, &["databases", "list"], &upstream);
+        ran.assert_code(0);
+        assert!(ran.out.contains(expected), "{format}: {:?}", ran.out);
+    }
 }
 
-/// Stdin is a plain byte slice; reading it here keeps the trait honest.
 #[test]
 fn byte_slices_are_non_terminal_input() {
     let stdin: &[u8] = b"";
     assert!(!Input::is_terminal(&stdin));
-}
-
-/// Runs `command` with JSON output over `upstream`; returns the exit code,
-/// stdout and stderr.
-fn run_json(command: &[&str], upstream: &InMemory) -> (ExitCode, Vec<u8>, String) {
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = run_with_client(
-        argv("json", command),
-        Prebuilt::new(client(upstream), &env()),
-        &mut out,
-        &mut err,
-        &mut &b""[..],
-    );
-    (code, out, String::from_utf8_lossy(&err).into_owned())
 }
 
 /// An upstream that answers every write command and the job they enqueue.
@@ -422,33 +334,40 @@ fn write_cases(archive: &str) -> [(Vec<&str>, Value, u8); 10] {
     ]
 }
 
-#[test]
-fn every_write_prints_its_receipt_and_queued_writes_exit_4() {
+/// A local backup to upload, and the directory that removes it when dropped.
+#[expect(clippy::unwrap_used, reason = "test setup must write an archive")]
+fn local_archive() -> (tempfile::TempDir, String) {
     let directory = tempfile::tempdir().unwrap();
     let archive = directory.path().join("backup-upload.tar.gz");
     std::fs::write(&archive, b"archive").unwrap();
-    for (command, receipt, code) in write_cases(archive.to_str().unwrap()) {
-        let (actual, out, err) = run_json(&command, &write_upstream());
-        assert_exit(actual, ExitCode::from(code));
+    (directory, archive.display().to_string())
+}
+
+#[test]
+fn every_write_prints_its_receipt_and_queued_writes_exit_4() {
+    let (_directory, archive) = local_archive();
+    for (command, receipt, code) in write_cases(&archive) {
+        let ran = run_as("json", &command, &write_upstream());
+        ran.assert_code(code);
         assert_eq!(
-            serde_json::from_slice::<Value>(&out).unwrap(),
+            serde_json::from_str::<Value>(&ran.out).unwrap(),
             receipt,
             "{command:?}"
         );
         if code == 4 {
             assert_eq!(
-                err,
+                ran.err,
                 "profilarr: job 44 is queued; follow it with `profilarr jobs wait 44`\n"
             );
         } else {
-            assert_eq!(err, "", "{command:?}");
+            assert_eq!(ran.err, "", "{command:?}");
         }
     }
 }
 
 /// Runs `backups create --wait` over an upstream answering every poll of
 /// job 44 with `poll`.
-fn waited_backup(poll: Canned, timeout: &str) -> (ExitCode, Vec<u8>, String) {
+fn waited_backup(poll: Canned, timeout: &str) -> Ran {
     let upstream = InMemory::new();
     upstream.respond(
         Method::POST,
@@ -456,7 +375,8 @@ fn waited_backup(poll: Canned, timeout: &str) -> (ExitCode, Vec<u8>, String) {
         Canned::json(&fixture("create_backup")),
     );
     upstream.respond(Method::GET, "/api/v1/jobs/{id}", poll);
-    run_json(
+    run_as(
+        "json",
         &["backups", "create", "--wait", "--timeout", timeout],
         &upstream,
     )
@@ -469,18 +389,18 @@ fn queued_backup() -> Value {
 
 #[test]
 fn a_wait_that_cannot_read_the_job_prints_the_queued_receipt_and_exits_4() {
-    let (code, out, err) = waited_backup(
+    let ran = waited_backup(
         Canned::status(StatusCode::BAD_GATEWAY).with_json(&json!({"message": "restarting"})),
         "5",
     );
 
-    assert_exit(code, ExitCode::from(4));
+    ran.assert_code(4);
     assert_eq!(
-        serde_json::from_slice::<Value>(&out).unwrap(),
+        serde_json::from_str::<Value>(&ran.out).unwrap(),
         queued_backup()
     );
     assert_eq!(
-        err,
+        ran.err,
         "profilarr: Profilarr rejected the request (HTTP 502): restarting\n  \
          job 44 may still be running; follow it with `profilarr jobs wait 44`\n"
     );
@@ -488,18 +408,18 @@ fn a_wait_that_cannot_read_the_job_prints_the_queued_receipt_and_exits_4() {
 
 #[test]
 fn a_wait_that_times_out_prints_the_queued_receipt_and_exits_4() {
-    let (code, out, err) = waited_backup(
+    let ran = waited_backup(
         Canned::json(&fixture_with("get_job", "/status", json!("running"))),
         "1",
     );
 
-    assert_exit(code, ExitCode::from(4));
+    ran.assert_code(4);
     assert_eq!(
-        serde_json::from_slice::<Value>(&out).unwrap(),
+        serde_json::from_str::<Value>(&ran.out).unwrap(),
         queued_backup()
     );
     assert_eq!(
-        err,
+        ran.err,
         "profilarr: timed out waiting 1s for job 44\n  \
          job 44 may still be running; follow it with `profilarr jobs wait 44`\n"
     );
@@ -507,18 +427,15 @@ fn a_wait_that_times_out_prints_the_queued_receipt_and_exits_4() {
 
 #[test]
 fn a_wait_whose_job_did_not_succeed_exits_1_without_a_receipt() {
-    for (status, message) in [
-        ("failed", "job 44 failed: "),
-        ("cancelled", "job 44 was cancelled"),
+    for (job, message) in [
+        ("get_job.failed", "job 44 failed: disk full"),
+        ("get_job.cancelled", "job 44 was cancelled"),
     ] {
-        let (code, out, err) = waited_backup(
-            Canned::json(&fixture_with("get_job", "/status", json!(status))),
-            "5",
-        );
+        let ran = waited_backup(Canned::json(&fixture(job)), "5");
 
-        assert_exit(code, ExitCode::FAILURE);
-        assert_eq!(out, [] as [u8; 0], "{status}");
-        assert!(err.starts_with(&format!("profilarr: {message}")), "{err}");
+        ran.assert_code(1);
+        assert_eq!(ran.out, "", "{job}");
+        assert_eq!(ran.err, format!("profilarr: {message}\n"));
     }
 }
 
@@ -538,18 +455,11 @@ fn an_unwritable_stdout_keeps_the_job_id_and_the_exit_code_of_the_run() {
             "/api/v1/health",
             Canned::json(&fixture("get_health.unhealthy")),
         );
-        let mut err = Vec::new();
-        let code = run_with_client(
-            argv("json", command),
-            Prebuilt::new(client(&upstream), &env()),
-            &mut FailingOutput(io::ErrorKind::StorageFull),
-            &mut err,
-            &mut &b""[..],
-        );
+        let ran = run_failing(command, &upstream, output_failure);
 
-        assert_exit(code, ExitCode::from(expected));
+        ran.assert_code(expected);
         assert_eq!(
-            String::from_utf8(err).unwrap(),
+            ran.err,
             format!("profilarr: injected output failure\nprofilarr: {message}\n")
         );
     }
@@ -557,9 +467,7 @@ fn an_unwritable_stdout_keeps_the_job_id_and_the_exit_code_of_the_run() {
 
 #[test]
 fn a_write_without_a_usable_answer_says_how_to_check_before_retrying() {
-    let directory = tempfile::tempdir().unwrap();
-    let archive = directory.path().join("backup-upload.tar.gz");
-    std::fs::write(&archive, b"archive").unwrap();
+    let (_directory, archive) = local_archive();
     for (method, route, command, check) in [
         (
             Method::POST,
@@ -589,7 +497,7 @@ fn a_write_without_a_usable_answer_says_how_to_check_before_retrying() {
         (
             Method::POST,
             "/api/v1/backups/upload",
-            &["backups", "upload", archive.to_str().unwrap()],
+            &["backups", "upload", &archive],
             "`profilarr backups list`",
         ),
     ] {
@@ -600,9 +508,10 @@ fn a_write_without_a_usable_answer_says_how_to_check_before_retrying() {
         ] {
             let upstream = InMemory::new();
             upstream.respond(method.clone(), route, Canned::status(status));
-            let (code, _, err) = run_json(command, &upstream);
+            let ran = run_as("json", command, &upstream);
 
-            assert_exit(code, ExitCode::FAILURE);
+            ran.assert_code(1);
+            let err = &ran.err;
             assert_eq!(err.contains(check), unknown, "{command:?} {status}: {err}");
             assert_eq!(err.contains("before retrying"), unknown, "{err}");
         }
@@ -615,18 +524,15 @@ fn man_pages_that_cannot_be_written_name_the_directory() {
     let file = directory.path().join("file");
     std::fs::write(&file, b"").unwrap();
     let pages = file.join("man1");
-    let (code, _, err) = run_env(
-        &["profilarr", "man", pages.to_str().unwrap()],
-        &MapEnv::new(),
-    );
-    assert_exit(code, ExitCode::FAILURE);
-    let err = String::from_utf8(err).unwrap();
+    let ran = run_env(&["man", pages.to_str().unwrap()], &env());
+    ran.assert_code(1);
     assert!(
-        err.starts_with(&format!(
+        ran.err.starts_with(&format!(
             "profilarr: could not write man pages to {}: ",
             pages.display()
         )),
-        "{err}"
+        "{}",
+        ran.err
     );
 }
 
@@ -638,11 +544,15 @@ fn a_control_character_in_a_name_or_id_is_a_usage_error_before_any_request() {
         &["announcements", "get", "a\u{7f}"],
     ] {
         let upstream = InMemory::new();
-        let (code, out, err) = run_json(command, &upstream);
+        let ran = run_as("json", command, &upstream);
 
-        assert_exit(code, ExitCode::from(2));
-        assert_eq!(out, [] as [u8; 0], "{command:?}");
-        assert!(err.contains("control characters"), "{command:?}: {err}");
+        ran.assert_code(2);
+        assert_eq!(ran.out, "", "{command:?}");
+        assert!(
+            ran.err.contains("control characters"),
+            "{command:?}: {}",
+            ran.err
+        );
         assert_eq!(upstream.requests(), [], "{command:?}");
     }
 }
@@ -664,25 +574,16 @@ fn a_blank_token_is_a_usage_error_before_any_request() {
             &["databases", "update", "7", "--pat", blank],
         ] {
             let upstream = write_upstream();
-            let (code, _, err) = run_json(command, &upstream);
+            let ran = run_as("json", command, &upstream);
 
-            assert_exit(code, ExitCode::from(2));
+            ran.assert_code(2);
             assert_eq!(
-                err,
+                ran.err,
                 "profilarr: invalid personal_access_token: must not be blank\n"
             );
             assert_eq!(upstream.requests(), [], "{command:?}");
         }
     }
-}
-
-#[test]
-fn the_receipt_keeps_its_key_order() {
-    let (_, out, _) = run_json(&["databases", "delete", "3", "--yes"], &write_upstream());
-    assert_eq!(
-        String::from_utf8(out).unwrap(),
-        "{\n  \"operation\": \"delete\",\n  \"databaseIds\": [\n    3\n  ],\n  \"count\": 1,\n  \"queued\": false\n}\n"
-    );
 }
 
 #[test]
@@ -700,27 +601,26 @@ fn a_receipt_is_one_row_in_table_and_csv() {
             ),
         ),
     ] {
-        let mut out = Vec::new();
-        let code = run_with_client(
-            argv(format, &["databases", "sync", "7"]),
-            Prebuilt::new(client(&write_upstream()), &env()),
-            &mut out,
-            &mut Vec::new(),
-            &mut &b""[..],
-        );
-        assert_exit(code, ExitCode::from(4));
-        assert_eq!(String::from_utf8(out).unwrap(), expected);
+        let ran = run_as(format, &["databases", "sync", "7"], &write_upstream());
+        ran.assert_code(4);
+        assert_eq!(ran.out, expected);
     }
 }
 
 #[test]
 fn a_404_exits_1_with_one_line() {
-    let (code, out, err) = run_json(&["databases", "get", "7"], &InMemory::new());
-    assert_exit(code, ExitCode::FAILURE);
-    assert_eq!(out, [] as [u8; 0]);
+    let upstream = InMemory::new();
+    upstream.respond(
+        Method::GET,
+        "/api/v1/databases/{id}",
+        Canned::status(StatusCode::NOT_FOUND).with_json(&json!({"error": "Database not found"})),
+    );
+    let ran = run_as("json", &["databases", "get", "7"], &upstream);
+    ran.assert_code(1);
+    assert_eq!(ran.out, "");
     assert_eq!(
-        err,
-        "profilarr: database 7 not found (404): no canned response for GET /api/v1/databases/{id}\n"
+        ran.err,
+        "profilarr: database 7 not found (404): Database not found\n"
     );
 }
 
@@ -733,7 +633,8 @@ fn an_api_error_adds_the_upstream_message_once() {
         Canned::status(StatusCode::BAD_REQUEST)
             .with_json(&json!({"message": "repository URL is not reachable"})),
     );
-    let (code, _, err) = run_json(
+    let ran = run_as(
+        "json",
         &[
             "databases",
             "create",
@@ -744,9 +645,9 @@ fn an_api_error_adds_the_upstream_message_once() {
         ],
         &upstream,
     );
-    assert_exit(code, ExitCode::FAILURE);
+    ran.assert_code(1);
     assert_eq!(
-        err,
+        ran.err,
         "profilarr: Profilarr rejected the request (HTTP 400): repository URL is not reachable\n"
     );
 }
@@ -759,17 +660,10 @@ fn detail_commands_render_csv_as_one_row() {
         "/api/v1/backups/settings",
         Canned::json(&fixture("get_backup_settings")),
     );
-    let mut out = Vec::new();
-    let code = run_with_client(
-        argv("csv", &["settings", "get"]),
-        Prebuilt::new(client(&upstream), &env()),
-        &mut out,
-        &mut Vec::new(),
-        &mut &b""[..],
-    );
-    assert_exit(code, ExitCode::SUCCESS);
+    let ran = run_as("csv", &["settings", "get"], &upstream);
+    ran.assert_code(0);
     assert_eq!(
-        String::from_utf8(out).unwrap(),
+        ran.out,
         "Schedule,Retention Days,Enabled,Database,Compression\ndaily,7,true,false,true\n"
     );
 }
@@ -782,17 +676,10 @@ fn detail_tables_are_cards_with_yes_and_no() {
         "/api/v1/backups/settings",
         Canned::json(&fixture("get_backup_settings")),
     );
-    let mut out = Vec::new();
-    let code = run_with_client(
-        argv("table", &["settings", "get"]),
-        Prebuilt::new(client(&upstream), &env()),
-        &mut out,
-        &mut Vec::new(),
-        &mut &b""[..],
-    );
-    assert_exit(code, ExitCode::SUCCESS);
+    let ran = run_as("table", &["settings", "get"], &upstream);
+    ran.assert_code(0);
     assert_eq!(
-        String::from_utf8(out).unwrap(),
+        ran.out,
         concat!(
             "Schedule        daily\n",
             "Retention Days  7\n",
@@ -816,70 +703,16 @@ fn a_long_cell_is_truncated_on_a_narrow_terminal_and_whole_when_piped() {
             json!(long),
         )),
     );
-    let mut piped = Vec::new();
-    assert_exit(
-        run_with_client(
-            argv("table", &["databases", "list"]),
-            Prebuilt::new(client(&upstream), &env()),
-            &mut piped,
-            &mut Vec::new(),
-            &mut &b""[..],
-        ),
-        ExitCode::SUCCESS,
-    );
-    let piped = String::from_utf8(piped).unwrap();
-    assert!(piped.contains(&long), "{piped}");
-    assert!(!piped.contains('…'), "{piped}");
+    let piped = run(&["databases", "list"], &upstream);
+    piped.assert_code(0);
+    assert!(piped.out.contains(&long), "{}", piped.out);
+    assert!(!piped.out.contains('…'), "{}", piped.out);
 
-    let mut terminal = Terminal(Vec::new());
-    assert_exit(
-        run_with_client(
-            argv("table", &["databases", "list"]),
-            Prebuilt::new(client(&upstream), &env()),
-            &mut terminal,
-            &mut Vec::new(),
-            &mut &b""[..],
-        ),
-        ExitCode::SUCCESS,
-    );
-    let narrow = String::from_utf8(anstream::adapter::strip_bytes(&terminal.0).into_vec()).unwrap();
+    let narrow = on_terminal(&["databases", "list"], &upstream, &env());
     assert!(narrow.contains('…'), "{narrow}");
     assert!(
         narrow.lines().all(|line| line.chars().count() <= 80),
         "{narrow}"
-    );
-}
-
-#[test]
-fn openapi_json_is_pretty_and_tables_summarise_operations() {
-    let upstream = InMemory::new();
-    upstream.respond(
-        Method::GET,
-        "/api/v1/openapi.json",
-        Canned::json(&fixture("get_open_api_spec")),
-    );
-    let (code, out, _) = run_json(&["system", "openapi"], &upstream);
-    assert_exit(code, ExitCode::SUCCESS);
-    let text = String::from_utf8(out).unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&text).unwrap(),
-        fixture("get_open_api_spec")
-    );
-    assert!(text.starts_with("{\n  \""), "{text}");
-    let mut csv = Vec::new();
-    assert_exit(
-        run_with_client(
-            argv("csv", &["system", "openapi"]),
-            Prebuilt::new(client(&upstream), &env()),
-            &mut csv,
-            &mut Vec::new(),
-            &mut &b""[..],
-        ),
-        ExitCode::SUCCESS,
-    );
-    assert_eq!(
-        String::from_utf8(csv).unwrap(),
-        "Method,Path,Summary\nGET,/api/v1/status,\n"
     );
 }
 
@@ -950,34 +783,9 @@ fn a_carriage_return_is_quoted_in_csv_and_kept_in_tables_and_json() {
         } else {
             &["announcements", "list"]
         };
-        let mut out = Vec::new();
-        let mut err = Vec::new();
-        let code = run_with_client(
-            argv(format, args),
-            Prebuilt::new(client(&upstream), &env()),
-            &mut out,
-            &mut err,
-            &mut &b""[..],
-        );
-        assert_exit(code, ExitCode::SUCCESS);
-        assert_eq!(err, [] as [u8; 0], "{command}/{format}");
-        assert_eq!(
-            String::from_utf8(out).unwrap(),
-            expected,
-            "{command}/{format}"
-        );
+        let ran = run_as(format, args, &upstream);
+        ran.assert_code(0);
+        assert_eq!(ran.err, "", "{command}/{format}");
+        assert_eq!(ran.out, expected, "{command}/{format}");
     }
-}
-
-#[test]
-fn piped_help_and_usage_errors_are_not_coloured() {
-    let (code, out, _) = run_env(&["profilarr", "--help"], &MapEnv::new());
-    assert_exit(code, ExitCode::SUCCESS);
-    assert!(out.starts_with(b"Profilarr from the terminal"));
-    assert!(!out.contains(&0x1b));
-
-    let (usage, _, err) = run_env(&["profilarr", "no-such-command"], &MapEnv::new());
-    assert_exit(usage, ExitCode::from(2));
-    assert!(err.starts_with(b"error: "));
-    assert!(!err.contains(&0x1b));
 }

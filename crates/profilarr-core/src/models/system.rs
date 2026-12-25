@@ -134,7 +134,8 @@ pub struct StatusArr {
     pub enabled: bool,
     /// Summarizes synchronization for each supported configuration section.
     pub sync: StatusArrSync,
-    /// Holds the latest drift result, or remains absent before detection runs.
+    /// Holds the latest drift result. Absent before detection runs, and always
+    /// absent from Profilarr v2.3.1, which sends `null`.
     pub drift: Option<StatusArrDrift>,
 }
 
@@ -247,7 +248,8 @@ pub struct StatusJobs {
 pub struct StatusBackups {
     /// Indicates whether Profilarr creates backups automatically.
     pub enabled: bool,
-    /// Records the most recent backup, or remains absent before any backup.
+    /// Records the most recent backup. Absent before any backup, and while
+    /// automatic backups are disabled even when archives exist.
     #[serde(default, with = "crate::models::timestamp::option")]
     #[cfg_attr(
         feature = "schema",

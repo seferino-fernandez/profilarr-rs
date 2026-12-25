@@ -385,8 +385,14 @@ confirm_destructive = "require"
 
     #[test]
     fn an_unknown_confirm_destructive_mode_in_toml_fails() {
-        let (_directory, env) = env_with_toml("[mcp]\nconfirm_destructive = true\n");
-        ServerConfig::load_with_env(ServerOverrides::default(), &env).unwrap_err();
+        let (_directory, env) = env_with_toml("[mcp]\nconfirm_destructive = \"sometimes\"\n");
+        let message = ServerConfig::load_with_env(ServerOverrides::default(), &env)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            message.contains("line 2, column 23: unknown variant"),
+            "{message}"
+        );
     }
 
     /// Writes `toml` as the config file and returns an env pointing at it,

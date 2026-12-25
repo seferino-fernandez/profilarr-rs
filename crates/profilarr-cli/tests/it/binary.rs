@@ -52,9 +52,7 @@ fn a_reader_that_stops_early_is_a_success() {
 }
 
 #[test]
-fn dynamic_completion_registration() {
-    // With COMPLETE set and no completion arguments, the binary prints its
-    // registration script.
+fn a_shell_named_by_complete_gets_the_registration_script() {
     let output = profilarr().env("COMPLETE", "bash").output().unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(

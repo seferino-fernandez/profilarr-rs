@@ -60,18 +60,16 @@ pub struct ArrInstance {
     pub library_last_refreshed_at: Option<Timestamp>,
     /// Records the version found by the last successful probe, such as `5.0.0.2569`.
     ///
-    /// Remains absent before a successful probe; Profilarr v2.3.0 and later report it,
-    /// and older v2 servers omit it.
+    /// Absent before a successful probe, and from servers older than v2.3.0.
     pub detected_version: Option<String>,
     /// Names the detected application API version, such as `v3` or `v5`.
     ///
-    /// Remains absent before a successful probe; Profilarr v2.3.0 and later report it,
-    /// and older v2 servers omit it.
+    /// Absent before a successful probe, when the instance has no unversioned
+    /// `/api` route, and from servers older than v2.3.0.
     pub detected_api: Option<String>,
     /// Records when the last successful version probe ran.
     ///
-    /// Remains absent before a successful probe; Profilarr v2.3.0 and later report it,
-    /// and older v2 servers omit it.
+    /// Absent before a successful probe, and from servers older than v2.3.0.
     #[serde(default, with = "crate::models::timestamp::option")]
     #[cfg_attr(
         feature = "schema",
@@ -160,6 +158,10 @@ mod tests {
                 arr_wire(&serde_json::json!(value))
             );
         }
+    }
+
+    #[test]
+    fn enabled_rejects_anything_but_zero_and_one() {
         for wire in [serde_json::json!(2), serde_json::json!(true)] {
             serde_json::from_value::<super::ArrInstance>(arr_wire(&wire)).unwrap_err();
         }

@@ -1,6 +1,7 @@
 //! What individual operations do beyond sending their request: polling
 //! defaults and outputs they build themselves.
 
+use std::assert_matches;
 use std::time::Duration;
 
 use profilarr_core::models::JobId;
@@ -30,18 +31,12 @@ async fn openapi_reports_a_document_that_is_not_json() {
         "/api/v1/openapi.json",
         Canned::status(StatusCode::OK).with_body("<html>sentinel</html>"),
     );
-    let error = system::Openapi::call(&client(&upstream), NoParams {})
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::Deserialization {
-                endpoint: "/api/v1/openapi.json",
-                ..
-            }
-        ),
-        "{error:?}"
+    assert_matches!(
+        system::Openapi::call(&client(&upstream), NoParams {}).await,
+        Err(Error::Deserialization {
+            endpoint: "/api/v1/openapi.json",
+            ..
+        })
     );
 }
 
@@ -63,19 +58,15 @@ async fn database_delete_reports_the_unlinked_id() {
     );
 }
 
-#[test]
-fn job_wait_inherits_each_unset_polling_default() {
+/// Checks that `options`, given an optional poll interval and timeout in
+/// seconds, takes core's default for each one left out.
+pub(super) fn assert_unset_values_inherit(
+    options: impl Fn(Option<u64>, Option<u64>) -> JobWaitOptions,
+) {
     let defaults = JobWaitOptions::default();
-    let id = JobId::try_from(44).unwrap();
     for poll_interval in [None, Some(7)] {
         for timeout in [None, Some(19)] {
-            let options = WaitParams {
-                id,
-                poll_interval,
-                timeout,
-            }
-            .options()
-            .unwrap();
+            let options = options(poll_interval, timeout);
             assert_eq!(
                 options.poll_interval(),
                 poll_interval.map_or(defaults.poll_interval(), Duration::from_secs)
@@ -86,10 +77,40 @@ fn job_wait_inherits_each_unset_polling_default() {
             );
         }
     }
-    let zero = WaitParams {
-        id,
-        poll_interval: Some(0),
-        timeout: None,
+}
+
+#[test]
+fn job_wait_inherits_each_unset_polling_default() {
+    let id = JobId::try_from(44).unwrap();
+    assert_unset_values_inherit(|poll_interval, timeout| {
+        let params = WaitParams {
+            id,
+            poll_interval,
+            timeout,
+        };
+        params.options().unwrap()
+    });
+}
+
+#[test]
+fn job_wait_rejects_a_zero_polling_option() {
+    let params = |poll_interval, timeout| WaitParams {
+        id: JobId::try_from(44).unwrap(),
+        poll_interval,
+        timeout,
     };
-    assert!(matches!(zero.options(), Err(Error::InvalidInput { .. })));
+    assert_matches!(
+        params(Some(0), None).options(),
+        Err(Error::InvalidInput {
+            field: "poll_interval",
+            ..
+        })
+    );
+    assert_matches!(
+        params(None, Some(0)).options(),
+        Err(Error::InvalidInput {
+            field: "timeout",
+            ..
+        })
+    );
 }

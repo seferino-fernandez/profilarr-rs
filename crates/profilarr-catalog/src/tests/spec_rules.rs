@@ -33,7 +33,7 @@ fn titles_are_sentence_case_and_about_is_set() {
         );
         for word in words {
             assert!(
-                matches!(word, "Profilarr" | "OpenAPI" | "Arr")
+                ["Profilarr", "OpenAPI", "Arr"].contains(&word)
                     || !word.starts_with(|character: char| character.is_ascii_uppercase()),
                 "{}: {}",
                 spec.name,

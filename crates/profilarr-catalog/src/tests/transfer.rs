@@ -1,6 +1,7 @@
 //! The transfer operations' local file handling: atomic downloads and
 //! uploads checked before any request.
 
+use std::assert_matches;
 use std::path::Path;
 
 use profilarr_core::testing::{Canned, InMemory, StatusCode};
@@ -46,10 +47,9 @@ async fn download_keeps_an_existing_destination_unless_forced() {
     tokio::fs::write(&destination, b"original").await.unwrap();
     let upstream = archive(b"replacement");
 
-    let error = download(&upstream, &destination, false).await.unwrap_err();
-    assert!(
-        matches!(&error, Error::InvalidInput { field: "dest", message } if message.contains("--force")),
-        "{error:?}"
+    assert_matches!(
+        download(&upstream, &destination, false).await,
+        Err(Error::InvalidInput { field: "dest", message }) if message.contains("--force")
     );
     assert_eq!(upstream.requests(), []);
     assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"original");
@@ -100,20 +100,15 @@ async fn upload_rejects_what_is_not_a_backup_archive_before_any_request() {
 
     let folder = directory.path().join("folder.tar.gz");
     tokio::fs::create_dir(&folder).await.unwrap();
-    let directory_error = upload(&folder).await.unwrap_err();
-    assert!(
-        matches!(&directory_error, Error::InvalidInput { field: "path", message } if message.ends_with("is not a regular file")),
-        "{directory_error:?}"
+    assert_matches!(
+        upload(&folder).await,
+        Err(Error::InvalidInput { field: "path", message })
+            if message.ends_with("is not a regular file")
     );
 
     let missing = directory.path().join("missing.tar.gz");
     let missing_error = upload(&missing).await.unwrap_err();
     let source = std::error::Error::source(&missing_error).map(ToString::to_string);
-    assert!(
-        matches!(missing_error, Error::Io(_))
-            && source
-                .as_deref()
-                .is_some_and(|source| source.starts_with("failed to inspect upload")),
-        "{source:?}"
-    );
+    assert_matches!(missing_error, Error::Io(_));
+    assert_matches!(source, Some(source) if source.starts_with("failed to inspect upload"));
 }

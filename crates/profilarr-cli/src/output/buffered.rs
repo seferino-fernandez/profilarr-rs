@@ -65,7 +65,13 @@ mod tests {
 
     #[test]
     fn write_and_flush_errors_follow_the_same_policy_without_retries() {
-        for kind in [ErrorKind::BrokenPipe, ErrorKind::PermissionDenied] {
+        for (kind, expected) in [
+            (ErrorKind::BrokenPipe, Ok(())),
+            (
+                ErrorKind::PermissionDenied,
+                Err(ErrorKind::PermissionDenied),
+            ),
+        ] {
             for during_flush in [false, true] {
                 // Small data fails while draining at the final flush; large
                 // data fails during rendering.
@@ -77,10 +83,7 @@ mod tests {
                     };
                     let result =
                         write_buffered(&mut writer, |out| out.write_all(&vec![b'x'; size]));
-                    match result {
-                        Ok(()) => assert_eq!(kind, ErrorKind::BrokenPipe),
-                        Err(error) => assert_eq!(error.kind(), kind),
-                    }
+                    assert_eq!(result.map_err(|error| error.kind()), expected);
                     assert_eq!(writer.writes, 1, "must not retry on drop");
                     assert_eq!(writer.flushes, usize::from(during_flush));
                 }

@@ -64,9 +64,11 @@ impl ProfilarrClient {
     ///
     /// # Examples
     ///
-    /// A client without an API key can only check health:
+    /// Without an API key, health is the only typed call the client sends:
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::{BaseUrl, Error, ProfilarrClient};
     ///
     /// # #[tokio::main]
@@ -75,10 +77,10 @@ impl ProfilarrClient {
     ///     .base_url(BaseUrl::parse("http://localhost:6868")?)
     ///     .build()?;
     ///
-    /// assert!(matches!(
+    /// assert_matches!(
     ///     client.databases().list().await,
     ///     Err(Error::MissingApiKey)
-    /// ));
+    /// );
     /// # Ok(())
     /// # }
     /// ```

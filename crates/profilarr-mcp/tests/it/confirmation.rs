@@ -2,19 +2,20 @@
 //! accepted confirmation runs the call exactly once.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use profilarr_core::Method;
 use profilarr_core::testing::{Canned, InMemory, StatusCode};
+use profilarr_mcp::{AppTools, ConfirmDestructive, McpConfig};
 use rmcp::model::{CallToolRequestParams, CallToolResponse, InputRequiredResult};
 use serde_json::{Value, json};
+use tokio::time::{Instant, timeout};
 
 use crate::common::{
     Client, HANDSHAKE, HANDSHAKE_2025_03_26, HANDSHAKE_2025_06_18, McpConnection, STATELESS,
     call_as, complete, error_text, fixture, request, response_of, sent, structured, tools_for,
     tools_with,
 };
-use profilarr_mcp::AppTools;
-use profilarr_mcp::{ConfirmDestructive, McpConfig};
 
 const DELETE: &str = "profilarr_delete_database";
 
@@ -181,19 +182,20 @@ async fn a_declined_confirmation_runs_nothing_and_can_be_answered_again() {
     let tools = tools_for(&upstream);
     let asked = ask(&tools).await;
 
-    let declined = complete(
-        call_as(
-            &tools,
-            Client::Eliciting,
-            answer(&asked, json!({"action": "cancel"})),
-        )
-        .await,
-    );
-    assert_eq!(
-        error_text(&declined),
-        "confirmation_declined: client returned the cancel action"
-    );
-    assert_eq!(sent(&upstream), Vec::<String>::new());
+    for (refusal, reason) in [
+        (
+            json!({"action": "cancel"}),
+            "client returned the cancel action",
+        ),
+        (json!("yes"), "invalid confirmation response"),
+    ] {
+        let declined = complete(call_as(&tools, Client::Eliciting, answer(&asked, refusal)).await);
+        assert_eq!(
+            error_text(&declined),
+            format!("confirmation_declined: {reason}")
+        );
+        assert_eq!(sent(&upstream), Vec::<String>::new());
+    }
 
     let retried = complete(call_as(&tools, Client::Eliciting, answer(&asked, accept())).await);
     assert_eq!(structured(retried), json!({"id": 7, "deleted": true}));
@@ -201,18 +203,18 @@ async fn a_declined_confirmation_runs_nothing_and_can_be_answered_again() {
 }
 
 #[tokio::test]
-async fn a_malformed_confirmation_answer_is_a_tool_error() {
+async fn a_tampered_confirmation_is_refused_even_when_accepted() {
     let upstream = upstream();
     let tools = tools_for(&upstream);
-    let asked = ask(&tools).await;
+    let mut asked = ask(&tools).await;
+    asked.request_state.as_mut().unwrap().push('x');
 
-    let tampered =
-        delete().with_request_state(format!("{}x", asked.request_state.clone().unwrap()));
-    let invalid = complete(call_as(&tools, Client::Eliciting, tampered).await);
-    let garbled = complete(call_as(&tools, Client::Eliciting, answer(&asked, json!("yes"))).await);
+    let refused = complete(call_as(&tools, Client::Eliciting, answer(&asked, accept())).await);
 
-    assert!(error_text(&invalid).starts_with("confirmation_invalid:"));
-    assert!(error_text(&garbled).starts_with("confirmation_declined:"));
+    assert_eq!(
+        error_text(&refused),
+        "confirmation_invalid: stale or invalid confirmation state; call the tool again"
+    );
     assert_eq!(sent(&upstream), Vec::<String>::new());
 }
 
@@ -442,11 +444,10 @@ async fn off_skips_legacy_elicitation() {
     assert_eq!(sent(&upstream), [DELETED]);
 }
 
-#[tokio::test]
-async fn a_call_cancelled_during_its_prompt_never_runs_even_if_then_accepted() {
-    let upstream = upstream();
-    let tools = tools_in(&upstream, ConfirmDestructive::Auto);
-    let mut connection = McpConnection::open(tools);
+/// Starts [`delete`] over a legacy connection that can elicit a form, and
+/// returns the connection, the id of the call and the prompt it got.
+async fn prompted(upstream: &InMemory) -> (McpConnection, u64, Value) {
+    let mut connection = McpConnection::open(tools_in(upstream, ConfirmDestructive::Auto));
     connection
         .initialize(HANDSHAKE_2025_06_18, json!({"elicitation": {"form": {}}}))
         .await;
@@ -455,6 +456,13 @@ async fn a_call_cancelled_during_its_prompt_never_runs_even_if_then_accepted() {
         .await;
     let prompt = connection.next().await;
     assert_eq!(prompt["method"], "elicitation/create", "{prompt}");
+    (connection, call, prompt)
+}
+
+#[tokio::test]
+async fn a_call_cancelled_during_its_prompt_never_runs_even_if_then_accepted() {
+    let upstream = upstream();
+    let (mut connection, call, prompt) = prompted(&upstream).await;
 
     connection
         .notify(json!({
@@ -469,6 +477,25 @@ async fn a_call_cancelled_during_its_prompt_never_runs_even_if_then_accepted() {
     // The server has read the cancellation and the answer once it lists tools.
     connection.request("tools/list", json!({})).await;
 
+    assert_eq!(sent(&upstream), Vec::<String>::new());
+}
+
+/// The clock is paused, so waiting jumps to the next timer.
+#[tokio::test(start_paused = true)]
+async fn a_legacy_prompt_left_unanswered_for_five_minutes_is_declined() {
+    let upstream = upstream();
+    let (mut connection, call, _prompt) = prompted(&upstream).await;
+    let asked = Instant::now();
+
+    let response = timeout(Duration::from_secs(600), connection.response_to(call))
+        .await
+        .unwrap();
+
+    assert_eq!(asked.elapsed().as_secs(), 300);
+    assert_eq!(
+        error_text(&complete(response_of(&response))),
+        "confirmation_declined: confirmation timed out"
+    );
     assert_eq!(sent(&upstream), Vec::<String>::new());
 }
 

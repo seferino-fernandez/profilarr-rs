@@ -3,7 +3,6 @@
 
 use std::collections::BTreeSet;
 use std::io::{self, Read};
-use std::process::ExitCode;
 
 use profilarr_catalog::mcp::McpOperation;
 use profilarr_catalog::{Adapters, Operation, Visitor, visit};
@@ -11,27 +10,10 @@ use profilarr_cli::{Input, Prebuilt, command, run_with_client};
 use profilarr_core::Method;
 use profilarr_core::testing::{Canned, InMemory, StatusCode};
 
-use crate::common::{client, env};
+use crate::common::{Ran, argv, cli_leaves, client, env, fixture, run, run_with_stdin};
 
 /// The operations the CLI runs but the MCP server does not.
 const CLI_ONLY: [&str; 3] = ["jobs wait", "backups download", "backups upload"];
-
-/// Every `group leaf` path below a top-level group.
-fn cli_leaves() -> BTreeSet<String> {
-    let mut leaves = BTreeSet::new();
-    for group in command().get_subcommands() {
-        for leaf in group.get_subcommands() {
-            assert!(
-                leaf.get_subcommands().next().is_none(),
-                "{} {} nests below a leaf",
-                group.get_name(),
-                leaf.get_name()
-            );
-            leaves.insert(format!("{} {}", group.get_name(), leaf.get_name()));
-        }
-    }
-    leaves
-}
 
 #[derive(Default)]
 struct Faces {
@@ -137,32 +119,27 @@ fn the_main_commands_show_examples_in_long_help() {
 
 #[test]
 fn the_shortcuts_run_the_system_operations() {
-    for argv in [
-        &["profilarr", "--output", "json", "health"][..],
-        &["profilarr", "--output", "json", "system", "health"],
+    for args in [
+        &["--output", "json", "health"][..],
+        &["--output", "json", "system", "health"],
     ] {
-        let upstream = InMemory::new();
-        upstream.respond(
-            Method::GET,
-            "/api/v1/health",
-            Canned::json(&crate::common::fixture("get_health")),
-        );
-        let (code, _, err) = run(argv, &upstream, &mut &b""[..]);
-        assert_exit(code, ExitCode::SUCCESS);
-        assert_eq!(err, "", "{argv:?}");
-        assert_eq!(upstream.requests().len(), 1, "{argv:?}");
+        let upstream = health_upstream();
+        let ran = run(args, &upstream);
+        ran.assert_code(0);
+        assert_eq!(ran.err, "", "{args:?}");
+        assert_eq!(upstream.requests().len(), 1, "{args:?}");
     }
 }
 
 #[test]
 fn no_args_prints_short_help_to_stderr_and_exits_2() {
     let upstream = InMemory::new();
-    let (code, out, err) = run(&["profilarr"], &upstream, &mut &b""[..]);
-    assert_exit(code, ExitCode::from(2));
-    assert_eq!(out, "");
-    assert!(err.contains("Usage: profilarr"), "{err}");
-    assert!(err.contains("Commands:"), "{err}");
-    assert!(err.contains("status"), "{err}");
+    let ran = run(&[], &upstream);
+    ran.assert_code(2);
+    assert_eq!(ran.out, "");
+    for expected in ["Usage: profilarr", "Commands:", "status"] {
+        assert!(ran.err.contains(expected), "{expected}: {}", ran.err);
+    }
     assert_eq!(upstream.requests(), []);
 }
 
@@ -174,33 +151,32 @@ fn a_group_without_a_verb_prints_help_and_exits_2() {
         }
         let name = group.get_name();
         let upstream = InMemory::new();
-        let (code, out, err) = run(&["profilarr", name], &upstream, &mut &b""[..]);
-        assert_exit(code, ExitCode::from(2));
-        assert_eq!(out, "", "{name}");
-        assert!(err.contains("Usage: profilarr"), "{name}: {err}");
-        assert!(err.contains("Commands:"), "{name}: {err}");
+        let ran = run(&[name], &upstream);
+        ran.assert_code(2);
+        assert_eq!(ran.out, "", "{name}");
+        for expected in ["Usage: profilarr", "Commands:"] {
+            assert!(ran.err.contains(expected), "{name}: {}", ran.err);
+        }
         assert_eq!(upstream.requests(), [], "{name}");
     }
 }
 
 #[test]
 fn config_is_an_unknown_command() {
-    let upstream = InMemory::new();
-    let (code, _, err) = run(&["profilarr", "config"], &upstream, &mut &b""[..]);
-    assert_exit(code, ExitCode::from(2));
-    assert!(err.contains("unrecognized subcommand 'config'"), "{err}");
+    let ran = run(&["config"], &InMemory::new());
+    ran.assert_code(2);
+    assert!(
+        ran.err.contains("unrecognized subcommand 'config'"),
+        "{}",
+        ran.err
+    );
 }
 
 #[test]
 fn the_renamed_groups_replace_the_old_names() {
-    for old in [
-        &["profilarr", "arr", "list"][..],
-        &["profilarr", "openapi"],
-        &["profilarr", "backups", "settings"],
-    ] {
+    for old in [&["arr", "list"][..], &["openapi"], &["backups", "settings"]] {
         let upstream = InMemory::new();
-        let (code, _, _) = run(old, &upstream, &mut &b""[..]);
-        assert_exit(code, ExitCode::from(2));
+        run(old, &upstream).assert_code(2);
         assert_eq!(upstream.requests(), [], "{old:?}");
     }
 }
@@ -220,29 +196,15 @@ impl Input for Terminal {
     }
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "the CLI writes only UTF-8 to its streams"
-)]
-fn run(argv: &[&str], upstream: &InMemory, stdin: &mut impl Input) -> (ExitCode, String, String) {
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = run_with_client(
-        argv,
-        Prebuilt::new(client(upstream), &env()),
-        &mut out,
-        &mut err,
-        stdin,
+/// An upstream that answers the health check.
+fn health_upstream() -> InMemory {
+    let upstream = InMemory::new();
+    upstream.respond(
+        Method::GET,
+        "/api/v1/health",
+        Canned::json(&fixture("get_health")),
     );
-    (
-        code,
-        String::from_utf8(out).unwrap(),
-        String::from_utf8(err).unwrap(),
-    )
-}
-
-fn assert_exit(actual: ExitCode, expected: ExitCode) {
-    assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+    upstream
 }
 
 fn delete_upstream() -> InMemory {
@@ -255,23 +217,16 @@ fn delete_upstream() -> InMemory {
     upstream
 }
 
-const DELETE: [&str; 5] = ["profilarr", "--output", "json", "databases", "delete"];
-
-fn delete_argv(extra: &[&'static str]) -> Vec<&'static str> {
-    let mut argv = DELETE.to_vec();
-    argv.push("3");
-    argv.extend(extra);
-    argv
-}
+const DELETE: [&str; 5] = ["--output", "json", "databases", "delete", "3"];
 
 #[test]
 fn a_destructive_command_without_a_terminal_or_yes_is_refused_with_exit_2() {
     let upstream = delete_upstream();
-    let (code, out, err) = run(&delete_argv(&[]), &upstream, &mut &b"y\n"[..]);
-    assert_exit(code, ExitCode::from(2));
-    assert_eq!(out, "");
+    let ran = run_with_stdin(&DELETE, &upstream, &mut &b"y\n"[..]);
+    ran.assert_code(2);
+    assert_eq!(ran.out, "");
     assert_eq!(
-        err,
+        ran.err,
         "profilarr: databases delete is destructive; pass --yes to run it without a terminal\n"
     );
     assert_eq!(upstream.requests(), []);
@@ -281,9 +236,12 @@ fn a_destructive_command_without_a_terminal_or_yes_is_refused_with_exit_2() {
 fn yes_runs_a_destructive_command_without_asking() {
     for flag in ["--yes", "-y"] {
         let upstream = delete_upstream();
-        let (code, _, err) = run(&delete_argv(&[flag]), &upstream, &mut &b""[..]);
-        assert_exit(code, ExitCode::SUCCESS);
-        assert_eq!(err, "", "{flag}");
+        let args = [&DELETE[..], &[flag]].concat();
+        let mut refusal = Terminal(b"n\n");
+        let ran = run_with_stdin(&args, &upstream, &mut refusal);
+        ran.assert_code(0);
+        assert_eq!(ran.err, "", "{flag}");
+        assert_eq!(refusal.0, b"n\n", "{flag}: stdin was read");
         let requests = upstream.requests();
         assert_eq!(requests.len(), 1, "{flag}");
         assert_eq!(requests[0].method, Method::DELETE);
@@ -295,26 +253,38 @@ fn yes_runs_a_destructive_command_without_asking() {
 fn a_terminal_answering_no_aborts_with_exit_1_and_sends_nothing() {
     for answer in [&b"n\n"[..], b"\n", b"", b"nope\n"] {
         let upstream = delete_upstream();
-        let (code, out, err) = run(&delete_argv(&[]), &upstream, &mut Terminal(answer));
-        assert_exit(code, ExitCode::FAILURE);
-        assert_eq!(out, "");
-        assert!(err.ends_with("[y/N] profilarr: aborted\n"), "{err:?}");
+        let ran = run_with_stdin(&DELETE, &upstream, &mut Terminal(answer));
+        ran.assert_code(1);
+        assert_eq!(ran.out, "");
+        assert!(
+            ran.err.ends_with("[y/N] profilarr: aborted\n"),
+            "{:?}",
+            ran.err
+        );
         assert_eq!(upstream.requests(), [], "{answer:?}");
     }
 }
 
 #[test]
 fn a_terminal_answering_yes_sends_the_delete() {
-    for answer in [&b"y\n"[..], b"Y\n", b"yes\n", b"y", b"y\nlater input\n"] {
+    for (input, unread) in [
+        (&b"y\n"[..], &b""[..]),
+        (b"Y\n", b""),
+        (b"yes\n", b""),
+        (b"y", b""),
+        (b"y\nlater input\n", b"later input\n"),
+    ] {
         let upstream = delete_upstream();
-        let (code, out, err) = run(&delete_argv(&[]), &upstream, &mut Terminal(answer));
-        assert_exit(code, ExitCode::SUCCESS);
+        let mut stdin = Terminal(input);
+        let ran = run_with_stdin(&DELETE, &upstream, &mut stdin);
+        ran.assert_code(0);
         assert_eq!(
-            err,
+            ran.err,
             "profilarr: databases delete: Permanently unlink one configuration database. Proceed? [y/N] "
         );
-        assert!(out.contains("\"databaseIds\""), "{out}");
-        assert_eq!(upstream.requests().len(), 1, "{answer:?}");
+        assert!(ran.out.contains("\"databaseIds\""), "{}", ran.out);
+        assert_eq!(upstream.requests().len(), 1, "{input:?}");
+        assert_eq!(stdin.0, unread, "{input:?}");
     }
 }
 
@@ -324,83 +294,80 @@ fn every_destructive_command_is_gated_and_no_other_is() {
     let mut root = command();
     root.build();
     for leaf in cli_leaves() {
-        let mut argv = vec!["profilarr".to_owned()];
-        argv.extend(leaf.split(' ').map(str::to_owned));
+        let mut args: Vec<String> = leaf.split(' ').map(str::to_owned).collect();
         let target = root
             .find_subcommand(leaf.split(' ').next().unwrap())
             .and_then(|group| group.find_subcommand(leaf.split(' ').nth(1).unwrap()))
             .unwrap();
         for arg in target.get_arguments().filter(|arg| arg.is_required_set()) {
-            if arg.get_long().is_none() {
-                let value = if ["filename", "path"].contains(&arg.get_id().as_str()) {
-                    "backup-1.tar.gz"
-                } else {
-                    "1"
-                };
-                argv.push(value.to_owned());
-            }
+            args.extend(arg.get_long().map(|long| format!("--{long}")));
+            let value = if ["filename", "path"].contains(&arg.get_id().as_str()) {
+                "backup-1.tar.gz"
+            } else {
+                "1"
+            };
+            args.push(value.to_owned());
         }
         let directory = tempfile::tempdir().unwrap();
         if leaf == "backups download" {
             let dest = directory.path().join("archive.tar.gz");
-            argv.extend(["--dest".to_owned(), dest.display().to_string()]);
+            args.extend(["--dest".to_owned(), dest.display().to_string()]);
         }
         if leaf == "settings update" {
-            argv.extend(["--retention-days".to_owned(), "7".to_owned()]);
+            args.extend(["--retention-days".to_owned(), "7".to_owned()]);
         }
-        let upstream = InMemory::new();
-        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-        let (_, _, err) = run(&argv, &upstream, &mut &b""[..]);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let ran = run(&args, &InMemory::new());
+        // Clap reports what it cannot parse with `error: `.
+        assert!(ran.err.starts_with("profilarr: "), "{leaf}: {}", ran.err);
         assert_eq!(
-            err.contains("is destructive"),
+            ran.err.contains("is destructive"),
             gated.contains(&leaf.as_str()),
-            "{leaf}: {err}"
+            "{leaf}: {}",
+            ran.err
         );
     }
 }
 
-/// Runs `profilarr -q health` over an in-memory upstream with `RUST_LOG`
-/// set to `directives` in the run's environment, returning the stderr.
-#[expect(
-    clippy::unwrap_used,
-    reason = "the CLI writes only UTF-8 to its streams"
-)]
-fn quiet_health_stderr(directives: &str) -> String {
-    let upstream = InMemory::new();
-    upstream.respond(
-        Method::GET,
-        "/api/v1/health",
-        Canned::json(&crate::common::fixture("get_health")),
-    );
+/// Runs `profilarr <verbosity> health` over an in-memory upstream with
+/// `RUST_LOG` set to `directives` in the run's environment, returning the
+/// stderr.
+fn health_stderr(verbosity: &str, directives: &str) -> String {
+    let mut out = Vec::new();
     let mut err = Vec::new();
     let code = run_with_client(
-        ["profilarr", "-q", "health"],
-        Prebuilt::new(client(&upstream), &env().with("RUST_LOG", directives)),
-        &mut Vec::new(),
+        argv(&[verbosity, "health"]),
+        Prebuilt::new(
+            client(&health_upstream()),
+            &env().with("RUST_LOG", directives),
+        ),
+        &mut out,
         &mut err,
         &mut &b""[..],
     );
-    assert_exit(code, ExitCode::SUCCESS);
-    String::from_utf8(err).unwrap()
+    let ran = Ran::new(code, out, err);
+    ran.assert_code(0);
+    ran.err
 }
 
 #[test]
 fn rust_log_in_the_run_environment_beats_the_verbosity_flags() {
-    let err = quiet_health_stderr("profilarr_core=debug");
+    let err = health_stderr("-q", "profilarr_core=debug");
     assert!(err.contains("DEBUG"), "{err}");
     assert!(err.contains("elapsed_ms"), "{err}");
 }
 
 #[test]
 fn an_invalid_rust_log_warns_once_and_falls_back_to_the_chosen_level() {
-    let err = quiet_health_stderr("profilarr_core=loud");
-    assert_eq!(
-        err,
-        "profilarr: warning: RUST_LOG is not a valid log filter and is ignored\n"
-    );
+    let warning = "profilarr: warning: RUST_LOG is not a valid log filter and is ignored\n";
+    assert_eq!(health_stderr("-q", "profilarr_core=loud"), warning);
+    let verbose = health_stderr("-vvv", "profilarr_core=loud");
+    let logs = verbose.strip_prefix(warning).unwrap();
+    assert!(logs.contains("DEBUG"), "{verbose}");
+    assert!(!logs.contains("warning"), "{verbose}");
 }
 
 #[test]
 fn a_blank_rust_log_counts_as_unset() {
-    assert_eq!(quiet_health_stderr(" "), "");
+    assert_eq!(health_stderr("-q", " "), "");
 }

@@ -197,6 +197,8 @@ fn route_mismatch(route: &'static str) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use reqwest::Method;
     use serde::ser::Error as _;
 
@@ -210,14 +212,14 @@ mod tests {
         assert_eq!(request.route, "/api/v1/{a}/x/{b}");
         assert_eq!(request.path, ["api", "v1", "a/b?c#d e", "x", "2"]);
         assert_eq!(request.query, []);
-        assert!(matches!(request.body, WireBody::None));
+        assert_matches!(request.body, WireBody::None);
     }
 
     #[test]
     fn routes_reject_placeholder_value_mismatches() {
         for (route, values) in [("/api/v1/jobs/{id}", &[][..]), ("/api/v1/jobs", &["1"][..])] {
             let error = WireRequest::new(Method::GET, route, values).unwrap_err();
-            assert!(matches!(error, Error::InvalidInput { field: "route", .. }));
+            assert_matches!(error, Error::InvalidInput { field: "route", .. });
             assert_eq!(
                 error.to_string(),
                 format!("invalid route: {route} was given the wrong number of path values")
@@ -229,21 +231,26 @@ mod tests {
     fn routes_reject_empty_and_dot_values() {
         for value in ["", ".", ".."] {
             let error = WireRequest::new(Method::GET, "/api/v1/jobs/{id}", &[value]).unwrap_err();
-            assert!(
-                matches!(&error, Error::InvalidInput { field: "id", message } if message == "must be a non-empty path segment"),
-                "{error:?}"
+            assert_matches!(
+                &error,
+                Error::InvalidInput { field: "id", message }
+                    if message == "must be a non-empty path segment"
             );
         }
     }
 
     #[test]
-    fn raw_requests_keep_segments_and_reject_dots() {
+    fn raw_requests_keep_segments_as_given() {
         let request = WireRequest::raw(Method::POST, ["api", "", "a b"]).unwrap();
         assert_eq!(request.route, RAW_ROUTE);
         assert_eq!(request.path, ["api", "", "a b"]);
+    }
+
+    #[test]
+    fn raw_requests_reject_dot_segments() {
         for dot in [".", ".."] {
             let error = WireRequest::raw(Method::GET, ["api", dot]).unwrap_err();
-            assert!(matches!(error, Error::InvalidInput { field: "path", .. }));
+            assert_matches!(error, Error::InvalidInput { field: "path", .. });
         }
     }
 
@@ -298,9 +305,9 @@ mod tests {
             .unwrap()
             .json(&Unserializable)
             .unwrap_err();
-        assert!(
-            matches!(&error, Error::InvalidInput { field: "body", message } if message == "not representable"),
-            "{error:?}"
+        assert_matches!(
+            &error,
+            Error::InvalidInput { field: "body", message } if message == "not representable"
         );
     }
 

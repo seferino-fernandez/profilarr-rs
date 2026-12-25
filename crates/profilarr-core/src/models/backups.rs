@@ -23,11 +23,13 @@ wire_enum! {
     /// Parsing accepts only the exact lowercase wire spelling.
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::{Error, models::BackupSchedule};
     ///
     /// let value = BackupSchedule::Hourly;
     /// assert_eq!(value.to_string().parse::<BackupSchedule>()?, value);
-    /// assert!(matches!("Hourly".parse::<BackupSchedule>(), Err(Error::InvalidInput { .. })));
+    /// assert_matches!("Hourly".parse::<BackupSchedule>(), Err(Error::InvalidInput { .. }));
     /// # Ok::<(), Error>(())
     /// ```
     #[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Hash)]
@@ -81,14 +83,16 @@ fn is_tar_gz_segment(value: &str) -> bool {
 /// it is parsed, before any request is built.
 ///
 /// ```
+/// use std::assert_matches;
+///
 /// use profilarr_core::{Error, models::BackupName};
 ///
 /// let name: BackupName = "backup-2026-07-21.tar.gz".parse()?;
 /// assert_eq!(name.as_str(), "backup-2026-07-21.tar.gz");
-/// assert!(matches!(
+/// assert_matches!(
 ///     "backup-../../etc.tar.gz".parse::<BackupName>(),
 ///     Err(Error::InvalidInput { field: "filename", .. })
-/// ));
+/// );
 /// # Ok::<(), Error>(())
 /// ```
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -161,14 +165,16 @@ impl std::fmt::Display for BackupName {
 /// a different one, so this rule is looser than [`BackupName`].
 ///
 /// ```
+/// use std::assert_matches;
+///
 /// use profilarr_core::{Error, models::BackupUploadName};
 ///
 /// let name: BackupUploadName = "Source-Backup.tar.gz".parse()?;
 /// assert_eq!(name.as_str(), "Source-Backup.tar.gz");
-/// assert!(matches!(
+/// assert_matches!(
 ///     "archive.zip".parse::<BackupUploadName>(),
 ///     Err(Error::InvalidInput { field: "filename", .. })
-/// ));
+/// );
 /// # Ok::<(), Error>(())
 /// ```
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -326,6 +332,8 @@ impl BackupSettingsUpdate {
     /// # Examples
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::Error;
     /// use profilarr_core::models::BackupSettingsUpdate;
     ///
@@ -336,13 +344,13 @@ impl BackupSettingsUpdate {
     /// update.validate()?;
     ///
     /// let error = BackupSettingsUpdate::default().validate();
-    /// assert!(matches!(
+    /// assert_matches!(
     ///     error,
     ///     Err(Error::InvalidInput {
     ///         field: "backup settings",
     ///         ..
     ///     })
-    /// ));
+    /// );
     /// # Ok::<(), Error>(())
     /// ```
     ///
@@ -372,6 +380,8 @@ impl BackupSettingsUpdate {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::{BackupName, BackupSchedule, BackupSettingsUpdate, BackupUploadName};
     use crate::Error;
 
@@ -407,9 +417,11 @@ mod tests {
             .chain(["not-a-backup.tar.gz", "backup-../../etc.tar.gz"])
         {
             let error = value.parse::<BackupName>().unwrap_err();
-            assert!(
-                matches!(&error, Error::InvalidInput { field: "filename", message } if message.contains("backup-*.tar.gz")),
-                "{value}: {error}"
+            assert_matches!(
+                &error,
+                Error::InvalidInput { field: "filename", message }
+                    if message.contains("backup-*.tar.gz"),
+                "{value}"
             );
             serde_json::from_value::<BackupName>(serde_json::json!(value)).unwrap_err();
         }
@@ -435,9 +447,11 @@ mod tests {
     fn upload_name_rejects_unsafe_names() {
         for value in UNSAFE_SEGMENTS.into_iter().chain(["../../etc/passwd"]) {
             let error = value.parse::<BackupUploadName>().unwrap_err();
-            assert!(
-                matches!(&error, Error::InvalidInput { field: "filename", message } if message.contains(".tar.gz path segment")),
-                "{value}: {error}"
+            assert_matches!(
+                &error,
+                Error::InvalidInput { field: "filename", message }
+                    if message.contains(".tar.gz path segment"),
+                "{value}"
             );
             serde_json::from_value::<BackupUploadName>(serde_json::json!(value)).unwrap_err();
         }
@@ -513,20 +527,33 @@ mod tests {
         assert!(error.to_string().contains("at least one"));
     }
 
-    #[test]
-    fn settings_update_bounds_retention() {
-        for retention_days in [0, 366] {
-            let update = BackupSettingsUpdate {
-                retention_days: Some(retention_days),
-                ..BackupSettingsUpdate::default()
-            };
-            assert!(update.validate().is_err());
-        }
-        let update = BackupSettingsUpdate {
-            retention_days: Some(365),
+    /// An update that changes only the retention duration.
+    fn retention(days: i64) -> BackupSettingsUpdate {
+        BackupSettingsUpdate {
+            retention_days: Some(days),
             ..BackupSettingsUpdate::default()
-        };
-        update.validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn settings_update_accepts_the_shortest_and_longest_retention() {
+        for days in [1, 365] {
+            retention(days).validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn settings_update_rejects_retention_just_outside_the_bounds() {
+        for days in [0, 366] {
+            assert_matches!(
+                retention(days).validate(),
+                Err(Error::InvalidInput {
+                    field: "retention_days",
+                    ..
+                }),
+                "{days}"
+            );
+        }
     }
 
     #[test]
@@ -549,13 +576,13 @@ mod tests {
     fn schedule_rejects_non_wire_spellings() {
         for value in ["Hourly", "", "never"] {
             let error = value.parse::<BackupSchedule>().unwrap_err();
-            assert!(matches!(
+            assert_matches!(
                 &error,
                 Error::InvalidInput {
                     field: "schedule",
                     ..
                 }
-            ));
+            );
             let message = error.to_string();
             assert!(message.contains(&format!("{value:?}")));
             for variant in [

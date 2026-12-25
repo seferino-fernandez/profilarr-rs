@@ -186,6 +186,7 @@ impl From<serde_json::Error> for CliError {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::process::ExitCode;
     use std::time::Duration;
 
@@ -211,26 +212,31 @@ mod tests {
     }
 
     #[test]
-    fn invalid_input_is_a_usage_error_and_a_job_timeout_is_queued() {
+    fn invalid_input_is_a_usage_error() {
         let input = CliError::from(Error::InvalidInput {
             field: "update",
             message: "at least one field must be provided".to_owned(),
         });
-        assert!(matches!(input, CliError::Usage(_)));
+        assert_matches!(input, CliError::Usage(_));
+    }
+
+    #[test]
+    fn a_rejected_key_is_a_runtime_error() {
+        assert_matches!(CliError::from(Error::ApiKeyExpired), CliError::Runtime(_));
+    }
+
+    #[test]
+    fn a_job_timeout_is_queued_work_and_says_how_to_check_it() {
         let job_id = JobId::try_from(9).unwrap();
         let timeout = CliError::from(Error::JobTimedOut {
             job_id,
             timeout: Duration::from_secs(2),
         });
-        assert!(matches!(timeout, CliError::Queued(_)));
+        assert_matches!(timeout, CliError::Queued(_));
         assert_eq!(
             text(&timeout),
             "timed out waiting 2s for job 9\n  check it with `profilarr jobs get 9`"
         );
-        assert!(matches!(
-            CliError::from(Error::ApiKeyExpired),
-            CliError::Runtime(_)
-        ));
     }
 
     #[test]
