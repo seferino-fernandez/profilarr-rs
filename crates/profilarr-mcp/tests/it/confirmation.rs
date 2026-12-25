@@ -1,6 +1,7 @@
 //! Confirmation of destructive tools: when it is asked for, and that an
 //! accepted confirmation runs the call exactly once.
 
+use std::assert_matches;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -459,11 +460,8 @@ async fn prompted(upstream: &InMemory) -> (McpConnection, u64, Value) {
     (connection, call, prompt)
 }
 
-#[tokio::test]
-async fn a_call_cancelled_during_its_prompt_never_runs_even_if_then_accepted() {
-    let upstream = upstream();
-    let (mut connection, call, prompt) = prompted(&upstream).await;
-
+/// Cancels the request `call`.
+async fn cancel(connection: &mut McpConnection, call: u64) {
     connection
         .notify(json!({
             "jsonrpc": "2.0",
@@ -471,6 +469,27 @@ async fn a_call_cancelled_during_its_prompt_never_runs_even_if_then_accepted() {
             "params": {"requestId": call, "reason": "changed my mind"}
         }))
         .await;
+}
+
+/// The clock is paused, so waiting jumps to the next timer. A prompt still
+/// waited for would be withdrawn with a message once its 300 s are over.
+#[tokio::test(start_paused = true)]
+async fn a_call_cancelled_during_its_prompt_stops_waiting_for_the_answer() {
+    let upstream = upstream();
+    let (mut connection, call, _prompt) = prompted(&upstream).await;
+
+    cancel(&mut connection, call).await;
+
+    let sent_later = timeout(Duration::from_secs(600), connection.next()).await;
+    assert_matches!(sent_later, Err(_elapsed));
+}
+
+#[tokio::test]
+async fn a_call_cancelled_during_its_prompt_never_runs_even_if_then_accepted() {
+    let upstream = upstream();
+    let (mut connection, call, prompt) = prompted(&upstream).await;
+
+    cancel(&mut connection, call).await;
     connection
         .notify(json!({"jsonrpc": "2.0", "id": prompt["id"], "result": accept()}))
         .await;

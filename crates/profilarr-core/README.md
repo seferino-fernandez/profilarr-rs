@@ -89,8 +89,8 @@ reject any other value when they are parsed. Timestamps are
 `jiff::Timestamp`, decoded from RFC 3339 or Profilarr's
 `YYYY-MM-DD HH:MM:SS` UTC form. Identifiers are validated newtypes
 (`JobId`, `DatabaseId`, `ArrInstanceId`, `AnnouncementId`).
-Every response model implements `Default`, a missing or `null` field decodes
-as `None`, and `None` is never serialized.
+Every response model implements `Default`, an optional field that is missing or
+`null` decodes as `None`, and `None` is never serialized.
 
 The `schema` feature derives `schemars::JsonSchema` on the models, and the
 `clap` feature implements `clap::ValueEnum` on the string enums with their wire

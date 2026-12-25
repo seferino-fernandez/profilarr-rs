@@ -224,8 +224,9 @@ Lists print as tables, single resources (`databases get`, `jobs get`,
 `status`, `settings get`, ...) as key/value cards with nested values as
 sub-cards and sub-tables, and CSV as one row per item with booleans as
 `true`/`false`. Tables show booleans as `Yes`/`No`, fit the terminal width
-(cutting a long cell to one line ending in `…`) and print in full when stdout
-is not a terminal, without any escape sequence the data holds; JSON and CSV
+(cutting a long cell to one line ending in `…`) and print long cells whole when
+stdout is not a terminal, though always cut at a line break and without any
+escape sequence the data holds; JSON and CSV
 carry the data exactly. Help, errors, logs and tables are coloured on a terminal
 unless `NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` is set; `CLICOLOR_FORCE=1`
 colours them everywhere. `system openapi --output json` prints the served document;
@@ -401,8 +402,9 @@ limited to a fixed 10 s. The request timeout bounds each whole request,
 including its body; the
 transfer timeout replaces it for backup download, backup upload and database
 creation. Both are whole seconds above zero. A timeout error names the setting
-to raise. A timed-out write may still have succeeded, so look before retrying:
-the CLI says where. A `PROFILARR_*` variable that is not UTF-8 is an error.
+to raise. A timed-out write may still have succeeded, so look before retrying;
+for `databases create`, `databases sync`, `backups create` and `backups upload`
+the CLI names the command that tells. A `PROFILARR_*` variable that is not UTF-8 is an error.
 
 ## Logging
 

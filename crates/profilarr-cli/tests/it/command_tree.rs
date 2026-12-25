@@ -289,6 +289,20 @@ fn a_terminal_answering_yes_sends_the_delete() {
 }
 
 #[test]
+fn settings_that_cannot_be_saved_are_refused_before_the_question() {
+    let upstream = InMemory::new();
+    let mut answer = Terminal(b"y\n");
+    let ran = run_with_stdin(&["settings", "update"], &upstream, &mut answer);
+    ran.assert_code(2);
+    assert_eq!(
+        ran.err,
+        "profilarr: invalid backup settings: at least one setting must be provided\n"
+    );
+    assert_eq!(answer.0, b"y\n", "stdin was read");
+    assert_eq!(upstream.requests(), []);
+}
+
+#[test]
 fn every_destructive_command_is_gated_and_no_other_is() {
     let gated = ["databases delete", "backups delete", "settings update"];
     let mut root = command();
