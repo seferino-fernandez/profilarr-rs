@@ -10,6 +10,7 @@ use profilarr_core::{Error, ProfilarrClient};
 use serde::Serialize;
 
 use crate::atomic_file::{AtomicFile, Replace, context};
+use crate::cli::ctrl_c;
 use crate::macros::spec;
 use crate::{Column, Operation, Spec, View};
 
@@ -63,9 +64,10 @@ impl Operation for Download {
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] when the destination exists and
-    /// `force` is not set, and [`Error::Io`] when the local file cannot be
-    /// written, or, of kind [`Interrupted`](io::ErrorKind::Interrupted), when
-    /// Ctrl-C stops the transfer. The destination is then left as it was.
+    /// `force` is not set, or ends in a separator without being a directory,
+    /// and [`Error::Io`] when the local file cannot be written, or, of kind
+    /// [`Interrupted`](io::ErrorKind::Interrupted), when Ctrl-C stops the
+    /// transfer. The destination is then left as it was.
     async fn call(
         client: &ProfilarrClient,
         params: DownloadParams,
@@ -80,12 +82,28 @@ impl Operation for Download {
             Some(file) => file,
             None => PathBuf::from(filename.as_str()),
         };
-        let exists = tokio::fs::try_exists(&destination).await.map_err(|error| {
-            context(
-                error,
-                format!("failed to inspect {}", destination.display()),
-            )
-        })?;
+        // A dangling link exists too: only `force` may replace it.
+        let exists = match tokio::fs::symlink_metadata(&destination).await {
+            Ok(_metadata) => true,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if destination
+                    .to_string_lossy()
+                    .ends_with(std::path::is_separator)
+                {
+                    return Err(Error::InvalidInput {
+                        field: "dest",
+                        message: format!("{} is not a directory", destination.display()),
+                    });
+                }
+                false
+            }
+            Err(error) => {
+                return Err(context(
+                    error,
+                    format!("failed to inspect {}", destination.display()),
+                ));
+            }
+        };
         if exists && !force {
             return Err(Error::InvalidInput {
                 field: "dest",
@@ -129,13 +147,6 @@ async fn is_directory(path: &Path) -> bool {
     tokio::fs::metadata(path)
         .await
         .is_ok_and(|metadata| metadata.is_dir())
-}
-
-/// Resolves on Ctrl-C, or never when the process cannot listen for it.
-async fn ctrl_c() {
-    if tokio::signal::ctrl_c().await.is_err() {
-        std::future::pending::<()>().await;
-    }
 }
 
 fn interrupted(destination: &Path) -> Error {

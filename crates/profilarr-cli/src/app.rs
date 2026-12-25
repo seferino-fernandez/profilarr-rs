@@ -30,7 +30,8 @@ pub fn command() -> clap::Command {
 /// stream. Commands that call the API build their own current-thread Tokio
 /// runtime; the `completions` and `man` commands and `--help` build none. Log
 /// events go to `err` as they happen. A `backups download` handles Ctrl-C
-/// itself, to remove its partial file, and leaves the handler installed.
+/// itself, to remove its partial file, and so does a `--wait`, to name its job;
+/// both leave the handler installed.
 ///
 /// # Panics
 ///

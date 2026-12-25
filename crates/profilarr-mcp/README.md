@@ -117,7 +117,7 @@ depends on the negotiated protocol version:
   elicitation (`elicitation/create`) with a 300 s timeout. Only an `accept`
   answer with `confirm: true` runs the tool; decline, cancel, timeout, or
   elicitation error returns a `confirmation_declined` tool error. Cancelling
-  the tool call ends the prompt, and a later answer runs nothing.
+  the tool call ends the wait for an answer, and a later one runs nothing.
 
 `[mcp] confirm_destructive` (or `PROFILARR_MCP_CONFIRM_DESTRUCTIVE`) chooses
 the mode:

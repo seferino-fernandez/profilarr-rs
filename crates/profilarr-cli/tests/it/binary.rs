@@ -6,9 +6,19 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+#[cfg(unix)]
+use std::{
+    net::TcpListener,
+    process::{Child, Output},
+};
+
+#[cfg(unix)]
+use serde_json::{Value, json};
 
 use crate::common::fixture;
 use crate::common::http::OneShot;
+#[cfg(unix)]
+use crate::common::http::{respond, response};
 
 /// The binary with a cleared environment, so nothing from the developer's
 /// shell reaches it. Coverage runs keep their profile output path, and Windows
@@ -123,6 +133,60 @@ fn a_variable_that_is_not_utf_8_is_an_error() {
     );
 }
 
+/// Sends `child` a Ctrl-C and returns how it ended.
+#[cfg(unix)]
+#[expect(clippy::unwrap_used, reason = "the test must be able to signal it")]
+fn interrupt(child: Child) -> Output {
+    let killed = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    child.wait_with_output().unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn ctrl_c_during_a_wait_keeps_the_job_id() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let child = profilarr_in(home.path())
+        .env(
+            "PROFILARR_BASE_URL",
+            format!("http://{}", listener.local_addr().unwrap()),
+        )
+        .env("PROFILARR_API_KEY", "test-key")
+        .args(["--output", "json", "backups", "create", "--wait"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (asked, waiting) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let queued = response("202 Accepted", &[], &fixture("create_backup").to_string());
+        respond(&listener, queued.as_bytes()).unwrap();
+        // The first status request never gets an answer.
+        asked.send(respond(&listener, b"").unwrap()).unwrap();
+    });
+    let (head, _open) = waiting
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .unwrap();
+    assert!(head.starts_with("get /api/v1/jobs/44 "), "{head}");
+
+    let output = interrupt(child);
+
+    assert_eq!(output.status.code(), Some(130), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        json!({"operation": "create", "jobIds": [44], "count": 1, "queued": true})
+    );
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "profilarr: interrupted\n  \
+         job 44 may still be running; follow it with `profilarr jobs wait 44`\n"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn ctrl_c_during_a_download_leaves_no_partial_file() {
@@ -146,12 +210,7 @@ fn ctrl_c_during_a_download_leaves_no_partial_file() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 
-    let killed = Command::new("kill")
-        .args(["-INT", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(killed.success());
-    let output = child.wait_with_output().unwrap();
+    let output = interrupt(child);
 
     assert_eq!(entries(), 0, "{output:?}");
     assert_eq!(output.status.code(), Some(130), "{output:?}");

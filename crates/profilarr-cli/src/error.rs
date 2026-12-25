@@ -54,11 +54,12 @@ impl CliError {
     /// The run queued job `job_id` and stopped waiting for it because of
     /// `error`, so whether the job finished is not known.
     pub(crate) fn job_unsettled(job_id: impl fmt::Display, error: &Error) -> Self {
-        let mut report = Report::from(error);
-        report.push(&format!(
-            "job {job_id} may still be running; follow it with `profilarr jobs wait {job_id}`"
-        ));
-        Self::Queued(report)
+        Self::Queued(Report::from(error)).note(may_still_run(job_id))
+    }
+
+    /// Ctrl-C ended the wait for job `job_id`, which the run had queued.
+    pub(crate) fn wait_interrupted(job_id: impl fmt::Display) -> Self {
+        Self::Interrupted(Report::new("interrupted")).note(may_still_run(job_id))
     }
 
     /// Adds `line` below the text unless a line above already contains it.
@@ -88,6 +89,10 @@ impl CliError {
             | Self::Interrupted(report) => report,
         }
     }
+}
+
+fn may_still_run(job_id: impl fmt::Display) -> String {
+    format!("job {job_id} may still be running; follow it with `profilarr jobs wait {job_id}`")
 }
 
 /// The text of a failure: a headline, then each further cause on its own

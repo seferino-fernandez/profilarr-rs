@@ -74,6 +74,55 @@ async fn a_failed_download_leaves_the_destination_alone() {
     assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"original");
 }
 
+#[tokio::test]
+async fn a_missing_directory_is_not_a_destination() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("missing/");
+    let upstream = archive(b"archive");
+
+    assert_matches!(
+        download(&upstream, &missing, true).await,
+        Err(Error::InvalidInput { field: "dest", message })
+            if message.ends_with("is not a directory")
+    );
+    assert_eq!(upstream.requests(), []);
+}
+
+/// What stops the look at `file/` is reported, not guessed to be a missing
+/// directory.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_destination_that_cannot_be_inspected_says_so() {
+    let directory = tempfile::tempdir().unwrap();
+    tokio::fs::write(directory.path().join("file"), b"original")
+        .await
+        .unwrap();
+    let upstream = archive(b"archive");
+
+    let error = download(&upstream, &directory.path().join("file/"), true)
+        .await
+        .unwrap_err();
+
+    let source = std::error::Error::source(&error).map(ToString::to_string);
+    assert_matches!(source, Some(source) if source.starts_with("failed to inspect"));
+    assert_eq!(upstream.requests(), []);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_dangling_link_counts_as_an_existing_destination() {
+    let directory = tempfile::tempdir().unwrap();
+    let link = directory.path().join("link.tar.gz");
+    std::os::unix::fs::symlink(directory.path().join("nowhere"), &link).unwrap();
+    let upstream = archive(b"archive");
+
+    assert_matches!(
+        download(&upstream, &link, false).await,
+        Err(Error::InvalidInput { field: "dest", message }) if message.contains("--force")
+    );
+    assert_eq!(upstream.requests(), []);
+}
+
 async fn upload(path: &Path) -> profilarr_core::Result<()> {
     let upstream = InMemory::new();
     let result = Upload::call(

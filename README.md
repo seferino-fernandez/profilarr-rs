@@ -266,7 +266,7 @@ owner can read a saved archive (mode 0600). See the
 | `2` | Usage error: unknown command, a group without a verb, missing or invalid argument, input rejected before any request, or a destructive command without a terminal or `--yes` |
 | `3` | A check reported failure: `health` found Profilarr `unhealthy` (the report is still printed) |
 | `4` | Queued: `databases sync` or `backups create` without `--wait`, a job wait that timed out while the job is still queued or running, or a `--wait` that could not read the job's status |
-| `130` | Ctrl-C stopped a `backups download`; its destination is unchanged |
+| `130` | Ctrl-C stopped a `backups download`, whose destination is unchanged, or a `--wait`, which does not stop the job |
 
 Errors print as `profilarr: <message>` on stderr, with everything Profilarr said
 about the failure as it sent it, then each further cause on its own indented
@@ -275,8 +275,8 @@ an error response over 8 KiB is cut there.
 
 A `--wait` that ends before its job does still prints the receipt, with
 `queued` set to `true`, and names the job on stderr. When stdout cannot be
-written, for example on a full disk, that is reported first and codes `3` and
-`4` are kept.
+written, for example on a full disk, that is reported first and codes `3`, `4`
+and `130` are kept.
 
 ### Shell completions
 
@@ -388,9 +388,9 @@ The config file is `--config <path>`, else `PROFILARR_CONFIG`, else
 winning API key source is read, so a lower layer's secret file is never opened.
 A winning source that is set but empty or whitespace-only, such as
 `PROFILARR_API_KEY=""` or an empty secret file, is an error naming that source;
-it never falls through to a lower layer. An unknown key inside `[log]`,
-`[http]` or `[mcp]` is an error, so a misspelled setting is never skipped; an
-unknown top-level name is ignored. Configuration errors name the file,
+it never falls through to a lower layer. An unknown key inside `[log]` or
+`[http]` is an error, as is one inside `[mcp]` for the MCP server, the only one
+to read that table; an unknown top-level name is ignored. Configuration errors name the file,
 line and column or the variable, but never quote a configured value.
 `base_url` must be an `http` or `https` URL without user information; its
 query and fragment are dropped and any path prefix is kept. A `localhost` or
@@ -418,7 +418,9 @@ Both binaries log to stderr, never stdout.
   `-q` warn, `-qq` error, `-qqq` silent), else `[log] level` /
   `PROFILARR_LOG_LEVEL`, else `info`; a configured value that is not a level
   logs one warning and falls back to `info`, and an invalid `RUST_LOG` logs one
-  too. Events are coloured under the same rules as the CLI's output. Debug and trace events of the
+  too. Events are coloured on a terminal unless `NO_COLOR`, `CLICOLOR=0` or
+  `TERM=dumb` is set, or `TERM` is unset on Unix; `CLICOLOR_FORCE=1` colours
+  them everywhere. Debug and trace events of the
   `rmcp` library can quote whole MCP messages, which can carry a token, so they
   are never logged, whatever the level or `RUST_LOG`. A configuration error
   prints one `profilarr-mcp: <message>` line and exits with status 1.

@@ -50,6 +50,15 @@ pub const GROUPS: &[Group] = &[
     },
 ];
 
+/// Resolves on Ctrl-C, or never when the process cannot listen for it.
+///
+/// The first call replaces the process's default, which is to end on Ctrl-C.
+pub async fn ctrl_c() {
+    if tokio::signal::ctrl_c().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
 /// An operation as a `profilarr` command.
 pub trait CliOperation: Operation {
     /// The leaf command's arguments: the operation's parameters plus any

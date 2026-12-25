@@ -23,15 +23,7 @@ impl OneShot {
     pub(crate) fn answer(status: &str, headers: &[(&str, &str)], body: &str) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        let mut response = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
-            body.len()
-        );
-        for (name, value) in headers {
-            response.extend([name, ": ", value, "\r\n"]);
-        }
-        response.push_str("\r\n");
-        response.push_str(body);
+        let response = response(status, headers, body);
         let served = std::thread::spawn(move || serve(&listener, response.as_bytes()));
         Self { address, served }
     }
@@ -75,15 +67,30 @@ impl OneShot {
     }
 }
 
+/// A response with `status`, `headers` and the JSON `body`, after which the
+/// server hangs up.
+pub(crate) fn response(status: &str, headers: &[(&str, &str)], body: &str) -> String {
+    let mut response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+        body.len()
+    );
+    for (name, value) in headers {
+        response.extend([name, ": ", value, "\r\n"]);
+    }
+    response.push_str("\r\n");
+    response.push_str(body);
+    response
+}
+
 /// Answers the first connection with `response` and hangs up, returning the
 /// request head.
 fn serve(listener: &TcpListener, response: &[u8]) -> String {
     respond(listener, response).map_or_else(String::new, |(head, _hung_up)| head)
 }
 
-/// Reads one request head from the first connection and writes `response`,
+/// Reads one request head from the next connection and writes `response`,
 /// returning the head, lower-cased, and the open connection.
-fn respond(listener: &TcpListener, response: &[u8]) -> Option<(String, TcpStream)> {
+pub(crate) fn respond(listener: &TcpListener, response: &[u8]) -> Option<(String, TcpStream)> {
     let (mut stream, _) = listener.accept().ok()?;
     let mut reader = BufReader::new(&stream);
     let mut head = String::new();

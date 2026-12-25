@@ -5,7 +5,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use clap::{ArgMatches, Args, Command, FromArgMatches};
-use profilarr_catalog::cli::{CliOperation, GROUPS, Report, Touched};
+use profilarr_catalog::cli::{CliOperation, GROUPS, Report, Touched, ctrl_c};
 use profilarr_catalog::{Operation, Policy, Visitor, visit};
 use profilarr_core::models::DatabaseId;
 use profilarr_core::{Error, ProfilarrClient};
@@ -92,15 +92,26 @@ async fn run<O: CliOperation>(
                 job_id.ok_or_else(|| CliError::runtime("Profilarr did not return the job id"))?;
             let receipt = Receipt::ids(operation, Noun::JOB, [job_id.get()]);
             match wait {
-                Some(options) => match client.jobs().wait(job_id, options).await {
-                    Ok(_job) => Ok(Outcome::receipt(receipt)),
-                    Err(error @ (Error::JobFailed { .. } | Error::JobCancelled { .. })) => {
-                        Err(CliError::from(error))
+                Some(options) => {
+                    let jobs = client.jobs();
+                    let waited = tokio::select! {
+                        biased;
+                        () = ctrl_c() => {
+                            return Ok(Outcome::receipt(receipt.queued())
+                                .failing(CliError::wait_interrupted(job_id)));
+                        }
+                        waited = jobs.wait(job_id, options) => waited,
+                    };
+                    match waited {
+                        Ok(_job) => Ok(Outcome::receipt(receipt)),
+                        Err(error @ (Error::JobFailed { .. } | Error::JobCancelled { .. })) => {
+                            Err(CliError::from(error))
+                        }
+                        // The wait ended, not the job.
+                        Err(error) => Ok(Outcome::receipt(receipt.queued())
+                            .failing(CliError::job_unsettled(job_id, &error))),
                     }
-                    // The wait ended, not the job.
-                    Err(error) => Ok(Outcome::receipt(receipt.queued())
-                        .failing(CliError::job_unsettled(job_id, &error))),
-                },
+                }
                 None => {
                     Ok(Outcome::receipt(receipt.queued()).failing(CliError::job_queued(job_id)))
                 }
