@@ -45,10 +45,9 @@ async fn a_list_tool_wraps_its_items_with_their_count() {
     let upstream = InMemory::new();
     upstream.respond(Method::GET, "/api/v1/arr", Canned::json(&json!([])));
 
-    let result =
-        crate::ops::arr::List::handle_tool(&client(&upstream), crate::mcp::VerboseArgs::default())
-            .await
-            .unwrap();
+    let result = crate::ops::arr::List::handle_tool(&client(&upstream), (NoParams {}, false))
+        .await
+        .unwrap();
 
     assert_eq!(
         serde_json::to_value(result).unwrap(),
@@ -74,10 +73,10 @@ async fn the_openapi_tool_returns_a_summary_and_rejects_a_document_without_info(
     );
     let client = client(&upstream);
 
-    let summary = system::Openapi::handle_tool(&client, NoParams {})
+    let summary = system::Openapi::handle_tool(&client, (NoParams {}, ()))
         .await
         .unwrap();
-    let failure = system::Openapi::handle_tool(&client, NoParams {})
+    let failure = system::Openapi::handle_tool(&client, (NoParams {}, ()))
         .await
         .unwrap_err();
 

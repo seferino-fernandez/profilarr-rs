@@ -168,6 +168,16 @@ pub struct UpdateSettingsParams {
     pub enabled: Option<bool>,
 }
 
+impl From<UpdateSettingsParams> for BackupSettingsUpdate {
+    fn from(params: UpdateSettingsParams) -> Self {
+        Self {
+            schedule: params.schedule,
+            retention_days: params.retention_days,
+            enabled: params.enabled,
+        }
+    }
+}
+
 /// Partially updates automatic-backup settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct UpdateSettings;
@@ -189,16 +199,15 @@ impl Operation for UpdateSettings {
         ),
     };
 
+    fn check(params: &UpdateSettingsParams) -> profilarr_core::Result<()> {
+        BackupSettingsUpdate::from(*params).validate()
+    }
+
     async fn call(
         client: &ProfilarrClient,
         params: UpdateSettingsParams,
     ) -> profilarr_core::Result<Self::Output> {
-        let update = BackupSettingsUpdate {
-            schedule: params.schedule,
-            retention_days: params.retention_days,
-            enabled: params.enabled,
-        };
-        client.backups().update_settings(&update).await
+        client.backups().update_settings(&params.into()).await
     }
 }
 

@@ -167,9 +167,8 @@ fn every_command_accepts_every_output_format() {
             let format = format.to_possible_value().unwrap();
             let mut run_args = args.clone();
             run_args.extend(["--output".to_owned(), format.get_name().to_owned()]);
-            let cli = Cli::try_parse_from(&run_args).unwrap();
-            if let crate::cli::Command::Operation(invocation) = &cli.command {
-                assert!(invocation.check().is_ok(), "{run_args:?}");
+            if let Err(error) = Cli::try_parse_from(&run_args) {
+                panic!("{run_args:?}: {error}");
             }
         }
     }

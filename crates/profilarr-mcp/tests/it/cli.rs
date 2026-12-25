@@ -9,7 +9,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use assert_cmd::Command;
-use predicates::str::contains;
+use predicates::str::{contains, starts_with};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -115,6 +115,60 @@ fn an_invalid_configured_log_level_warns_once_and_serves() {
     );
     assert!(!stderr.contains("loud"), "{stderr}");
     assert!(stderr.contains("profilarr-mcp starting"), "{stderr}");
+}
+
+#[test]
+fn an_invalid_rust_log_warns_once_and_a_blank_one_counts_as_unset() {
+    let (_directory, config) = config_file("");
+    for (filter, warnings) in [("profilarr_mcp=loud", 1), ("", 0), (" ", 0)] {
+        let output = run_with_config(&config, &[("RUST_LOG", filter)])
+            .get_output()
+            .clone();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr.matches("RUST_LOG is not a valid log filter").count(),
+            warnings,
+            "{filter:?}: {stderr}"
+        );
+        assert!(!stderr.contains("loud"), "{stderr}");
+        assert!(
+            stderr.contains("profilarr-mcp starting"),
+            "{filter:?}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn logs_to_a_pipe_carry_no_escape_bytes() {
+    let (_directory, config) = config_file("");
+    let output = run_with_config(&config, &[]).get_output().clone();
+    assert_ne!(output.stderr, [] as [u8; 0]);
+    assert!(
+        !output.stderr.contains(&0x1b),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// The levels count from the default, `info`.
+#[test]
+fn verbosity_flags_count_up_and_down_from_info() {
+    let (_directory, config) = config_file("[log]\nlevel = \"error\"\n");
+    for (flag, starting) in [("-v", true), ("-q", false)] {
+        let output = profilarr_mcp()
+            .env("PROFILARR_CONFIG", &config)
+            .arg(flag)
+            .write_stdin("")
+            .timeout(Duration::from_secs(30))
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr.contains("profilarr-mcp starting"),
+            starting,
+            "{flag}: {stderr}"
+        );
+    }
 }
 
 /// The request that opens an MCP session.
@@ -286,6 +340,39 @@ fn completions_generates_static_script() {
         .assert()
         .success()
         .stdout(contains("profilarr-mcp"));
+}
+
+#[test]
+fn completions_for_a_reader_that_is_gone_are_a_success() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin!("profilarr-mcp"))
+        .args(["completions", "bash"])
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
+        .wait_with_output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stderr, [] as [u8; 0]);
+}
+
+#[test]
+fn man_pages_that_cannot_be_written_name_the_directory() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("file");
+    std::fs::write(&file, b"").unwrap();
+    let pages = file.join("man1");
+    profilarr_mcp()
+        .arg("man")
+        .arg(&pages)
+        .assert()
+        .code(1)
+        .stderr(starts_with(format!(
+            "profilarr-mcp: could not write man pages to {}: ",
+            pages.display()
+        )));
 }
 
 #[test]

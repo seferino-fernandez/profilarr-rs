@@ -6,7 +6,7 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use clap_verbosity_flag::Verbosity;
-use profilarr_core::env::{self, Env, env_non_empty};
+use profilarr_core::env::{self, Env, env_text};
 use tokio::runtime::Runtime;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
@@ -46,13 +46,18 @@ pub(crate) fn level(
     })
 }
 
-/// The filter: `RUST_LOG` from `env` when it is valid, else `level` for this
-/// program's crates. An invalid `RUST_LOG` is reported once on `err`.
+/// The filter: `RUST_LOG` from `env` when it is set and valid, else `level` for
+/// this program's crates. An invalid `RUST_LOG` is reported once on `err`.
 fn filter(level: LevelFilter, env: &impl Env, err: &mut impl Output) -> EnvFilter {
-    if let Some(directives) = env_non_empty(env, EnvFilter::DEFAULT_ENV) {
-        if let Ok(filter) = EnvFilter::try_new(directives) {
-            return filter;
+    let chosen = || EnvFilter::new(format!("profilarr_core={level},profilarr_cli={level}"));
+    let valid = match env_text(env, EnvFilter::DEFAULT_ENV) {
+        Ok(Some(directives)) if !directives.trim().is_empty() => {
+            EnvFilter::try_new(directives).ok()
         }
+        Ok(_) => return chosen(),
+        Err(_not_unicode) => None,
+    };
+    valid.unwrap_or_else(|| {
         // The value is not echoed: a mistyped secret could land here too.
         let warned = writeln!(
             err,
@@ -61,8 +66,8 @@ fn filter(level: LevelFilter, env: &impl Env, err: &mut impl Output) -> EnvFilte
         );
         // The warning is advisory; a stderr that cannot take it changes nothing.
         if let Err(_unwritable) = warned {}
-    }
-    EnvFilter::new(format!("profilarr_core={level},profilarr_cli={level}"))
+        chosen()
+    })
 }
 
 /// Runs `future` on `runtime` with its log events written to `err` as they

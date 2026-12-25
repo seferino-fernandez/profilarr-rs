@@ -251,8 +251,7 @@ async fn an_openapi_summary_of_a_non_json_document_is_a_tool_error() {
 
     assert_eq!(
         error_text(&result),
-        "failed to decode response from /api/v1/openapi.json: expected value at line 1 column 1; \
-         the request may have reached Profilarr; list before retrying"
+        "failed to decode response from /api/v1/openapi.json: expected value at line 1 column 1"
     );
 }
 

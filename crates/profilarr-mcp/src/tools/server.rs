@@ -7,6 +7,7 @@ use rmcp::model::{
 use rmcp::service::{MaybeSendFuture, RequestContext};
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 
+use super::arguments::shortened;
 use super::budget::enforce_response_budget;
 use super::confirm::{confirmation_channel, elicit_legacy};
 use super::error::tool_error;
@@ -42,24 +43,27 @@ impl ServerHandler for AppTools {
     }
 
     /// Every failure of a known tool is a tool error the agent can read and
-    /// act on; only an unknown tool name is a protocol error.
+    /// act on. Only an unknown tool name, or a request rmcp cannot decode, such
+    /// as one whose arguments are not an object, is a protocol error.
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        tracing::info!(tool = %request.name, "call_tool");
         let Some(entry) = self.entries.get(request.name.as_ref()) else {
+            // Quoted, so a line break in the name cannot pass for a log line.
+            tracing::info!(tool = ?shortened(&request.name), "call_tool: tool not found");
             return Err(McpError::invalid_params("tool not found", None));
         };
+        tracing::info!(tool = %request.name, "call_tool");
         Ok(
             match self.admit(entry, request, confirmation_channel(&context)) {
                 Ok(Admitted::Run(call)) => {
                     enforce_response_budget(call.await, self.max_response_bytes).into()
                 }
                 Ok(Admitted::ConfirmMrtr(input_required)) => input_required.into(),
-                Ok(Admitted::ConfirmLegacy { tool_name, call }) => {
-                    match elicit_legacy(&context, &tool_name).await {
+                Ok(Admitted::ConfirmLegacy { prompt, call }) => {
+                    match elicit_legacy(&context, prompt).await {
                         Ok(()) => {
                             enforce_response_budget(call.await, self.max_response_bytes).into()
                         }

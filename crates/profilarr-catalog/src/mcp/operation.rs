@@ -32,16 +32,15 @@ pub trait McpOperation: Operation {
     /// lacks what the result needs.
     fn result(output: Self::Output, shape: Self::Shape) -> profilarr_core::Result<Self::Result>;
 
-    /// Runs the tool and shapes its result.
+    /// Runs the tool on its split arguments and shapes its result.
     ///
     /// # Errors
     ///
     /// Returns the error of [`Operation::call`] or [`McpOperation::result`].
     fn handle_tool(
         client: &ProfilarrClient,
-        args: Self::Args,
+        (params, shape): (Self::Params, Self::Shape),
     ) -> impl Future<Output = profilarr_core::Result<Self::Result>> + Send {
-        let (params, shape) = Self::params(args);
         async move {
             let output = Self::call(client, params).await?;
             Self::result(output, shape)

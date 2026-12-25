@@ -76,19 +76,20 @@ tool does not declare is rejected; the arguments are decoded and validated;
 then a destructive tool is confirmed. Only then does the tool run. Its result
 is capped by `max_response_bytes`.
 
-Every failure is a tool result with `isError: true`, never a protocol error;
-only an unknown tool name is a protocol error. The text says what failed, with
-everything Profilarr said about it as it sent it; an error response over 8 KiB
-is cut there. When the request may have reached Profilarr
-without an answer (a timeout, or a response that could not be decoded), the
-text says to list before retrying; when a job is still queued or running, it
-says to poll with `profilarr_get_job`.
+Every failure of a known tool is a tool result with `isError: true`. Only an
+unknown tool name, or a request that is not a valid `tools/call`, such as one
+whose `arguments` are not an object, is a protocol error. The text says what
+failed, with everything Profilarr said about it as it sent it; an error response
+over 8 KiB is cut there. When a write may have taken effect without a usable
+answer (a timeout, a gateway's 502 or 504, or a response that could not be
+decoded), the text says to list before retrying.
 
 ## Transport
 
 The server speaks MCP over stdio: the MCP client launches `profilarr-mcp` as a
 subprocess and exchanges JSON-RPC messages on its stdin and stdout. Logs go to
-stderr.
+stderr, at `info` unless `-v` (`debug`), `-vv` (`trace`), `-q` (`warn`), `-qq`
+(`error`) or `-qqq` (off) says otherwise.
 
 ```shell
 profilarr-mcp
@@ -104,7 +105,9 @@ profilarr-mcp
 ### Destructive-tool confirmation
 
 A client that advertises form elicitation is asked to confirm a destructive
-tool using the mechanism its negotiated protocol version supports:
+tool, with what the tool does and the arguments it would run with, such as
+"Permanently unlink one configuration database. id: 7. Proceed?". The mechanism
+depends on the negotiated protocol version:
 
 - **Protocol `2026-07-28` and newer:** stateless sealed MRTR round-trip. The
   server answers with an input request and a sealed `requestState`, valid for

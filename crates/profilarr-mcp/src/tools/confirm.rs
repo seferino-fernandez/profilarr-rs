@@ -61,18 +61,19 @@ impl Confirmations {
         }
     }
 
-    /// Asks the client to confirm running `request`'s tool with `arguments`.
+    /// Asks the client with `prompt` to confirm running `tool_name` with
+    /// `arguments`.
     ///
     /// # Errors
     ///
-    /// Returns a tool-error message when the request cannot be built.
+    /// Returns a tool-error message when the request cannot be sealed.
     pub(super) fn request(
         &self,
-        request: &CallToolRequestParams,
+        tool_name: &str,
+        prompt: ElicitRequestParams,
         arguments: &Value,
     ) -> Result<InputRequiredResult, String> {
-        let elicitation =
-            InputRequest::Elicitation(ElicitRequest::new(form_params(&request.name)?));
+        let elicitation = InputRequest::Elicitation(ElicitRequest::new(prompt));
         let state = SealedState {
             id: Uuid::new_v4().into_bytes(),
             args: args_fingerprint(arguments),
@@ -83,9 +84,12 @@ impl Confirmations {
                 &state,
                 &SealOptions::new()
                     .ttl(SEAL_TTL)
-                    .associated_data(request.name.as_bytes()),
+                    .associated_data(tool_name.as_bytes()),
             )
-            .map_err(|_error| UNAVAILABLE.to_string())?;
+            .map_err(|error| {
+                tracing::warn!(%error, "a confirmation request cannot be sealed");
+                UNAVAILABLE.to_string()
+            })?;
         let input_requests = BTreeMap::from([(CONFIRM_KEY.to_string(), elicitation)]);
         Ok(InputRequiredResult::new(Some(input_requests), Some(sealed)))
     }
@@ -107,7 +111,8 @@ impl Confirmations {
         let state = self
             .codec
             .open_json_with::<SealedState>(sealed, request.name.as_bytes())
-            .map_err(|_error| {
+            .map_err(|error| {
+                tracing::warn!(%error, "a confirmation state does not open");
                 "confirmation_invalid: stale or invalid confirmation state; call the tool again"
                     .to_string()
             })?;
@@ -125,9 +130,17 @@ impl Confirmations {
     }
 }
 
-/// Builds the form-elicitation parameters asking the user to confirm
-/// `tool_name`.
-fn form_params(tool_name: &str) -> Result<ElicitRequestParams, String> {
+/// Builds the form asking the user to confirm `tool_name`: its `effect`, then
+/// the `arguments` it would run with.
+///
+/// # Errors
+///
+/// Returns a tool-error message when the form cannot be built.
+pub(super) fn form_params(
+    tool_name: &str,
+    effect: &str,
+    arguments: &Value,
+) -> Result<ElicitRequestParams, String> {
     let requested_schema = ElicitationSchema::builder()
         .required_bool_with(CONFIRM_KEY, |builder| {
             builder
@@ -137,33 +150,43 @@ fn form_params(tool_name: &str) -> Result<ElicitRequestParams, String> {
                 ))
         })
         .build()
-        .map_err(|_error| UNAVAILABLE.to_string())?;
+        .map_err(|error| {
+            tracing::warn!(%error, "a confirmation form cannot be built");
+            UNAVAILABLE.to_string()
+        })?;
+    // JSON text keeps a string's line breaks and quotes from passing for part
+    // of the question.
+    let arguments: Vec<String> = arguments
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_name, value)| !value.is_null())
+        .map(|(name, value)| format!("{name}: {value}"))
+        .collect();
     Ok(ElicitRequestParams::FormElicitationParams {
         meta: None,
-        message: format!("Tool '{tool_name}' is destructive and cannot be undone. Confirm?"),
+        message: format!("{effect} {}. Proceed?", arguments.join(", ")),
         requested_schema,
     })
 }
 
-/// Asks a legacy (`2025-06-18` through `2025-11-25`) client to confirm
-/// `tool_name` via server-initiated form elicitation.
+/// Asks a legacy (`2025-06-18` through `2025-11-25`) client `prompt` via
+/// server-initiated form elicitation.
 ///
 /// Stops waiting when the client cancels the tool call.
 ///
 /// # Errors
 ///
 /// Returns `confirmation_declined: ...` when the client declines, cancels,
-/// times out, or fails to answer, or `confirmation_unavailable: ...` if the
-/// form cannot be built. An answer to a cancelled call is declined too, even
-/// one that accepts.
+/// times out, or fails to answer. An answer to a cancelled call is declined
+/// too, even one that accepts.
 pub(super) async fn elicit_legacy(
     context: &RequestContext<RoleServer>,
-    tool_name: &str,
+    prompt: ElicitRequestParams,
 ) -> Result<(), String> {
-    let params = form_params(tool_name)?;
     let asked = context
         .peer
-        .create_elicitation_with_timeout(params, Some(SEAL_TTL));
+        .create_elicitation_with_timeout(prompt, Some(SEAL_TTL));
     let answer = context.ct.run_until_cancelled(asked).await;
     // An answer that arrives together with the cancellation wins the race
     // above, so the token has the last word.
@@ -171,11 +194,23 @@ pub(super) async fn elicit_legacy(
         .filter(|_answer| !context.ct.is_cancelled())
         .ok_or("confirmation_declined: the tool call was cancelled")?;
     let result = answer.map_err(|error| {
-        let reason = if matches!(error, ServiceError::Timeout { .. }) {
-            "confirmation timed out"
+        // Only the kind is logged: the error can quote the client.
+        let (kind, reason) = if matches!(error, ServiceError::Timeout { .. }) {
+            ("timeout", "confirmation timed out")
         } else {
-            "client failed to answer confirmation request"
+            let kind = if matches!(error, ServiceError::McpError(_)) {
+                "error answer"
+            } else if matches!(
+                error,
+                ServiceError::TransportSend(_) | ServiceError::TransportClosed
+            ) {
+                "connection lost"
+            } else {
+                "unusable answer"
+            };
+            (kind, "client failed to answer confirmation request")
         };
+        tracing::warn!(kind, "a confirmation was not answered");
         format!("confirmation_declined: {reason}")
     })?;
     check_elicitation(&result).map_err(|reason| format!("confirmation_declined: {reason}"))
@@ -189,8 +224,11 @@ fn verdict(request: &CallToolRequestParams) -> Result<(), &str> {
         .and_then(|responses| responses.get(CONFIRM_KEY))
         .cloned()
         .ok_or("missing confirmation response")?;
-    let elicitation = serde_json::from_value::<ElicitResult>(response)
-        .map_err(|_error| "invalid confirmation response")?;
+    let elicitation = serde_json::from_value::<ElicitResult>(response).map_err(|_error| {
+        // Only the kind is logged: the error can quote the client.
+        tracing::warn!(kind = "unusable answer", "a confirmation was not answered");
+        "invalid confirmation response"
+    })?;
     check_elicitation(&elicitation)
 }
 
@@ -256,9 +294,7 @@ pub(super) fn confirmation_channel(context: &RequestContext<RoleServer>) -> Conf
     let supports_form_elicitation = context
         .client_capabilities()
         .and_then(|capabilities| capabilities.elicitation)
-        .is_some_and(|elicitation| {
-            elicitation.form.is_some() || (elicitation.form.is_none() && elicitation.url.is_none())
-        });
+        .is_some_and(|elicitation| elicitation.supports_form());
     if !supports_form_elicitation {
         return ConfirmationChannel::None;
     }
@@ -303,8 +339,9 @@ mod tests {
         request: &CallToolRequestParams,
         arguments: &Value,
     ) -> String {
+        let prompt = form_params(&request.name, "Delete it.", arguments).expect("the form builds");
         confirmations
-            .request(request, arguments)
+            .request(&request.name, prompt, arguments)
             .expect("confirmation request builds")
             .request_state
             .expect("confirmation state is present")

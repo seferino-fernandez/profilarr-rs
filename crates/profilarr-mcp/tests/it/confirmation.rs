@@ -18,6 +18,9 @@ use profilarr_mcp::{ConfirmDestructive, McpConfig};
 
 const DELETE: &str = "profilarr_delete_database";
 
+/// What the confirmation of [`delete`] asks.
+const PROMPT: &str = "Permanently unlink one configuration database. id: 7. Proceed?";
+
 fn upstream() -> InMemory {
     let upstream = InMemory::new();
     upstream.respond(
@@ -45,7 +48,13 @@ fn delete() -> CallToolRequestParams {
 /// Asks `tools` to delete as an eliciting client and returns the
 /// confirmation request.
 async fn ask(tools: &AppTools) -> InputRequiredResult {
-    let response = call_as(tools, Client::Eliciting, delete()).await.unwrap();
+    ask_for(tools, delete()).await
+}
+
+/// Calls `tools` with `request` as an eliciting client and returns the
+/// confirmation request.
+async fn ask_for(tools: &AppTools, request: CallToolRequestParams) -> InputRequiredResult {
+    let response = call_as(tools, Client::Eliciting, request).await.unwrap();
     let CallToolResponse::InputRequired(input_required) = response else {
         panic!("expected a confirmation request, got {response:?}");
     };
@@ -83,11 +92,70 @@ async fn an_eliciting_client_is_asked_and_an_accepted_answer_runs_once() {
         serde_json::to_value(confirm).unwrap()["method"],
         "elicitation/create"
     );
+    assert_eq!(
+        serde_json::to_value(confirm).unwrap()["params"]["message"],
+        PROMPT
+    );
 
     let result = complete(call_as(&tools, Client::Eliciting, answer(&asked, accept())).await);
 
     assert_eq!(structured(result), json!({"id": 7, "deleted": true}));
     assert_eq!(sent(&upstream), [DELETED]);
+}
+
+#[tokio::test]
+async fn a_confirmation_says_what_is_lost_and_shows_the_arguments_given() {
+    let upstream = InMemory::new();
+    let tools = tools_for(&upstream);
+    for (name, arguments, message) in [
+        (
+            "profilarr_delete_backup",
+            json!({"filename": "backup-1.tar.gz"}),
+            "Permanently delete a server-side backup archive. \
+             filename: \"backup-1.tar.gz\". Proceed?",
+        ),
+        (
+            "profilarr_update_backup_settings",
+            json!({"schedule": null, "retention_days": 7, "enabled": true}),
+            "Partially update automatic-backup settings. Lowering retention deletes older backup \
+             archives, including manual and uploaded ones, at the next daily cleanup. \
+             retention_days: 7, enabled: true. Proceed?",
+        ),
+    ] {
+        let asked = ask_for(&tools, request(name, arguments)).await;
+
+        let asked = serde_json::to_value(asked).unwrap();
+        assert_eq!(
+            asked["inputRequests"]["confirm"]["params"]["message"], message,
+            "{asked}"
+        );
+    }
+    assert_eq!(sent(&upstream), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn settings_that_cannot_be_saved_are_refused_without_a_confirmation() {
+    let upstream = InMemory::new();
+    let tools = tools_for(&upstream);
+    for (arguments, expected) in [
+        (
+            json!({}),
+            "invalid backup settings: at least one setting must be provided",
+        ),
+        (
+            json!({"retention_days": 0}),
+            "invalid retention_days: must be between 1 and 365",
+        ),
+    ] {
+        let refused = call_as(
+            &tools,
+            Client::Eliciting,
+            request("profilarr_update_backup_settings", arguments),
+        )
+        .await;
+
+        assert_eq!(error_text(&complete(refused)), expected);
+    }
 }
 
 #[tokio::test]
@@ -277,13 +345,7 @@ async fn legacy_eliciting_client_accepts_and_runs_destructive_tool() {
                 .await;
 
         assert_eq!(elicitations.len(), 1, "{version}");
-        assert!(
-            elicitations[0]["message"]
-                .as_str()
-                .unwrap()
-                .contains(DELETE),
-            "{elicitations:?}"
-        );
+        assert_eq!(elicitations[0]["message"], PROMPT);
         assert_eq!(
             elicitations[0]["requestedSchema"]["properties"]["confirm"]["type"],
             "boolean"

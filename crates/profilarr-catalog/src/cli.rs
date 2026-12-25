@@ -63,16 +63,6 @@ pub trait CliOperation: Operation {
     /// taken effect.
     const MAY_HAVE_RUN: Option<&'static str> = None;
 
-    /// Rejects arguments that cannot work, before any configuration is
-    /// loaded or request sent.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`profilarr_core::Error::InvalidInput`] naming the argument.
-    fn check(_args: &Self::Args) -> profilarr_core::Result<()> {
-        Ok(())
-    }
-
     /// The operation's parameters.
     fn params(args: &Self::Args) -> Self::Params;
 

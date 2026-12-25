@@ -399,3 +399,8 @@ fn an_invalid_rust_log_warns_once_and_falls_back_to_the_chosen_level() {
         "profilarr: warning: RUST_LOG is not a valid log filter and is ignored\n"
     );
 }
+
+#[test]
+fn a_blank_rust_log_counts_as_unset() {
+    assert_eq!(quiet_health_stderr(" "), "");
+}

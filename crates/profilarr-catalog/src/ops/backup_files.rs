@@ -178,6 +178,10 @@ impl Operation for Upload {
         cli_only: "It reads a file on the machine running the command.",
     };
 
+    fn check(params: &UploadParams) -> profilarr_core::Result<()> {
+        upload_name(&params.path).map(drop)
+    }
+
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] when the path is not a regular file or
@@ -200,14 +204,7 @@ impl Operation for Upload {
                 message: format!("{} is not a regular file", path.display()),
             });
         }
-        let filename = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| Error::InvalidInput {
-                field: "path",
-                message: "the file name must be valid UTF-8".to_string(),
-            })
-            .and_then(upload_name)?;
+        let filename = upload_name(&path)?;
         let unreadable =
             |error| context(error, format!("failed to open upload {}", path.display()));
         let reader = tokio::fs::File::open(&path).await.map_err(unreadable)?;
@@ -217,14 +214,21 @@ impl Operation for Upload {
     }
 }
 
-/// Parses the file name of an upload, whose argument is `path`.
-fn upload_name(name: &str) -> profilarr_core::Result<BackupUploadName> {
-    name.parse().map_err(|mut error| {
-        if let Error::InvalidInput { field, .. } = &mut error {
-            *field = "path";
-        }
-        error
-    })
+/// The name the archive at `path` is uploaded under.
+fn upload_name(path: &Path) -> profilarr_core::Result<BackupUploadName> {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| Error::InvalidInput {
+            field: "path",
+            message: "the file name must be valid UTF-8".to_string(),
+        })?
+        .parse::<BackupUploadName>()
+        .map_err(|mut error| {
+            if let Error::InvalidInput { field, .. } = &mut error {
+                *field = "path";
+            }
+            error
+        })
 }
 
 impl crate::cli::CliOperation for Download {
@@ -243,14 +247,6 @@ impl crate::cli::CliOperation for Upload {
     const MAY_HAVE_RUN: Option<&'static str> = Some(
         "Profilarr may still have stored the backup; check with `profilarr backups list` before retrying",
     );
-
-    /// A name that is not UTF-8 is left for the upload itself to reject.
-    fn check(args: &UploadParams) -> profilarr_core::Result<()> {
-        if let Some(name) = args.path.file_name().and_then(std::ffi::OsStr::to_str) {
-            upload_name(name)?;
-        }
-        Ok(())
-    }
 
     fn params(args: &UploadParams) -> UploadParams {
         args.clone()

@@ -32,6 +32,7 @@ name = "profilarr-mcp"
 path = "src/main.rs"
 
 [dependencies]
+anstream.workspace = true
 anyhow.workspace = true
 clap = { workspace = true }
 clap_complete = { workspace = true }

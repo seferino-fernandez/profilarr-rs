@@ -1,10 +1,11 @@
+//! The server's command line.
+
 use clap::{Parser, Subcommand};
-use clap_verbosity_flag::Verbosity;
+use clap_verbosity_flag::{InfoLevel, Verbosity};
+use profilarr_core::{BaseUrl, ConfigOverrides, SecretString};
 
 use crate::commands::completions::CompletionShell;
 use crate::config::ServerOverrides;
-
-use profilarr_core::{BaseUrl, ConfigOverrides, SecretString};
 
 /// CLI arguments for the MCP server.
 #[derive(Parser)]
@@ -22,11 +23,11 @@ pub(crate) struct Args {
     #[arg(long, value_name = "PATH")]
     pub config: Option<std::path::PathBuf>,
 
-    /// Logging verbosity. Default reports only errors; `-v` warn, `-vv` info,
-    /// `-vvv` debug, `-vvvv` trace; `-q` silences output. When passed, overrides
-    /// the configured `log.level`; `RUST_LOG` still overrides the level.
+    // Flattened, so clap shows the crate's own help for `-v` and `-q`. They
+    // count from info: `-v` debug, `-vv` trace, `-q` warn, `-qq` error,
+    // `-qqq` off.
     #[command(flatten)]
-    pub verbosity: Verbosity,
+    pub verbosity: Verbosity<InfoLevel>,
 
     /// Override the upstream base URL.
     #[arg(long)]

@@ -246,6 +246,21 @@ pub struct UpdateDatabaseParams {
     pub conflict_strategy: Option<ConflictStrategy>,
 }
 
+impl From<UpdateDatabaseParams> for UpdateDatabaseInput {
+    fn from(params: UpdateDatabaseParams) -> Self {
+        Self {
+            name: params.name,
+            personal_access_token: params.personal_access_token,
+            git_user_name: params.git_user_name,
+            git_user_email: params.git_user_email,
+            sync_strategy: params.sync_strategy,
+            auto_pull: params.auto_pull,
+            local_ops_enabled: params.local_ops_enabled,
+            conflict_strategy: params.conflict_strategy,
+        }
+    }
+}
+
 /// Partially updates one linked configuration database.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Update;
@@ -266,21 +281,15 @@ impl Operation for Update {
         ),
     };
 
+    fn check(params: &UpdateDatabaseParams) -> profilarr_core::Result<()> {
+        UpdateDatabaseInput::from(params.clone()).validate()
+    }
+
     async fn call(
         client: &ProfilarrClient,
         params: UpdateDatabaseParams,
     ) -> profilarr_core::Result<Self::Output> {
-        let input = UpdateDatabaseInput {
-            name: params.name,
-            personal_access_token: params.personal_access_token,
-            git_user_name: params.git_user_name,
-            git_user_email: params.git_user_email,
-            sync_strategy: params.sync_strategy,
-            auto_pull: params.auto_pull,
-            local_ops_enabled: params.local_ops_enabled,
-            conflict_strategy: params.conflict_strategy,
-        };
-        client.databases().update(params.id, &input).await
+        client.databases().update(params.id, &params.into()).await
     }
 }
 

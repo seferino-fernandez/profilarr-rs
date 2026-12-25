@@ -413,9 +413,11 @@ Both binaries log to stderr, never stdout.
   prints one warning and is ignored, as does an invalid `RUST_LOG`. Events from
   `profilarr_core` and `profilarr_cli` are logged, coloured under the same
   rules as the CLI's other output.
-- **MCP server.** The level is `-v`/`-q` when given, else `[log] level` /
+- **MCP server.** The level is `-v`/`-q` when given (`-v` debug, `-vv` trace,
+  `-q` warn, `-qq` error, `-qqq` silent), else `[log] level` /
   `PROFILARR_LOG_LEVEL`, else `info`; a configured value that is not a level
-  logs one warning and falls back to `info`. Debug and trace events of the
+  logs one warning and falls back to `info`, and an invalid `RUST_LOG` logs one
+  too. Events are coloured under the same rules as the CLI's output. Debug and trace events of the
   `rmcp` library can quote whole MCP messages, which can carry a token, so they
   are never logged, whatever the level or `RUST_LOG`. A configuration error
   prints one `profilarr-mcp: <message>` line and exits with status 1.

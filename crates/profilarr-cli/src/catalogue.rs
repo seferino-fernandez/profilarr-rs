@@ -54,7 +54,7 @@ impl<O: CliOperation> Invocation for Parsed<O> {
     }
 
     fn check(&self) -> Result<(), CliError> {
-        Ok(O::check(&self.args)?)
+        Ok(O::check(&O::params(&self.args))?)
     }
 
     fn run<'a>(

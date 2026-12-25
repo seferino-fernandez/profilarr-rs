@@ -67,7 +67,7 @@ impl Operation for Get {
         cli: ("jobs", "get"),
         mcp: (
             "profilarr_get_job",
-            "Get one Profilarr job's queue state and latest completed run. Poll it to follow a job ID that a queued operation returned; it is finished once its status is success, failed or cancelled",
+            "Get one Profilarr job's queue state and latest completed run. Poll it to follow a job ID that a queued operation returned; it is finished once its status is success, failed or cancelled. Pass verbose: true to see why it failed",
         ),
     };
 

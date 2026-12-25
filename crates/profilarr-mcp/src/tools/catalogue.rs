@@ -19,8 +19,8 @@ use super::schema::{close_object_map, input_schema, output_schema};
 /// A tool call whose arguments are decoded, ready to run.
 pub(super) type ToolFuture<'a> = Pin<Box<dyn Future<Output = CallToolResult> + Send + 'a>>;
 
-/// Decodes a tool's arguments into the call that runs it, or the
-/// `invalid_arguments` message of arguments that do not decode.
+/// Decodes and checks a tool's arguments into the call that runs it, or the
+/// message of arguments that cannot work.
 pub(super) type Prepare = for<'a> fn(&'a AppTools, Value) -> Result<ToolFuture<'a>, String>;
 
 /// One tool: its advertised definition and the facts every call checks.
@@ -29,11 +29,13 @@ pub(super) struct ToolEntry {
     pub(super) tool: Tool,
     /// The argument names its input schema declares.
     pub(super) declared_keys: Box<[Box<str>]>,
+    /// What it does and what that costs, as a confirmation tells the user.
+    pub(super) effect: &'static str,
     /// Whether its policy is destructive, so the caller confirms it.
     pub(super) needs_confirm: bool,
     /// Whether its policy only reads.
     pub(super) read_only: bool,
-    /// Decodes its arguments and builds the call.
+    /// Decodes and checks its arguments and builds the call.
     pub(super) prepare: Prepare,
 }
 
@@ -66,22 +68,28 @@ fn entry<O: McpOperation>(mut tool: Tool) -> ToolEntry {
     ToolEntry {
         tool,
         declared_keys,
+        effect: O::SPEC.long_about.unwrap_or(O::SPEC.about),
         needs_confirm: O::SPEC.policy.destructive == Some(true),
         read_only: O::SPEC.policy.read_only,
         prepare: prepare::<O>,
     }
 }
 
-/// Decodes the arguments of operation `O` and builds the call that runs it.
+/// Decodes and checks the arguments of operation `O` and builds the call that
+/// runs it.
 fn prepare<O: McpOperation>(tools: &AppTools, arguments: Value) -> Result<ToolFuture<'_>, String> {
-    let args = decode::<O::Args>(arguments)?;
+    let (params, shape) = O::params(decode::<O::Args>(arguments)?);
+    O::check(&params).map_err(|error| error_text(&error, O::SPEC.policy))?;
     Ok(Box::pin(async move {
-        match O::handle_tool(&tools.client, args).await {
+        match O::handle_tool(&tools.client, (params, shape)).await {
             Ok(result) => serde_json::to_value(result).map_or_else(
-                |_error| tool_error("failed to serialize the tool result"),
+                |error| {
+                    tracing::warn!(%error, "the tool result does not serialize");
+                    tool_error("failed to serialize the tool result")
+                },
                 CallToolResult::structured,
             ),
-            Err(error) => tool_error(error_text(&error)),
+            Err(error) => tool_error(error_text(&error, O::SPEC.policy)),
         }
     }))
 }

@@ -73,7 +73,7 @@ fn only_an_unhealthy_report_fails_the_health_check() {
     reason = "these cases assert acceptance or rejection without depending on error details"
 )]
 fn an_upload_is_checked_by_its_file_name_alone() {
-    use crate::cli::CliOperation;
+    use crate::Operation;
     use crate::ops::backups::{Upload, UploadParams};
 
     let check = |path: &str| Upload::check(&UploadParams { path: path.into() });
