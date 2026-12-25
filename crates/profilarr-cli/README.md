@@ -82,15 +82,17 @@ ignore it. Single resources print as key/value cards in table format, writes
 print a receipt such as
 `{"operation": "sync", "jobIds": [44], "count": 1, "queued": true}`, and
 `system openapi` lists its operations in table and CSV. Tables and cards leave
-out escape sequences the data holds; JSON and CSV carry it exactly. Logs go to
+out escape sequences and invisible control characters the data holds; JSON and
+CSV carry it exactly. Logs go to
 stderr so JSON and CSV stdout remain safe to pipe. The exit codes are 0 success,
 1 runtime failure, 2 usage error, 3 `health` reporting `unhealthy`, 4 work
 still queued, including a `--wait` that timed out or could not read the job, and
 130 a `backups download` or a `--wait` stopped by Ctrl-C. The latter does not stop
 the job, and the receipt and stderr still name it.
 
-Help, errors, logs and tables are coloured on a terminal unless `NO_COLOR`,
-`CLICOLOR=0` or `TERM=dumb` is set; `CLICOLOR_FORCE=1` colours them everywhere.
+Help, logs, tables and `error:` messages are coloured on a terminal unless
+`NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` is set; `CLICOLOR_FORCE=1` colours them
+everywhere. `profilarr:` messages are never coloured.
 
 Configuration defaults to `~/.config/profilarr/config.toml`; override it with
 `--config` or `PROFILARR_CONFIG`. Credentials resolve from CLI flags,

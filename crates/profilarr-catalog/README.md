@@ -18,7 +18,9 @@ zero-sized type implementing `Operation`, whose `Spec` carries:
 - its default table and CSV `View` of the output.
 
 Each operation also has typed `Params`, an `Output`, and an async `call` that
-runs it against a `ProfilarrClient`.
+runs it against a `ProfilarrClient`. An optional `check` rejects parameters
+that cannot work before either adapter asks for a confirmation or sends a
+request; the CLI runs it before it loads configuration.
 
 `visit` walks every operation in one ordered list, so both adapters and the
 tests see the same set.
@@ -49,10 +51,10 @@ the open-world operations.
 
 - `cli`: each operation's `CliFace`, `clap::Args` on every parameter
   type, and the `cli` module: `CliOperation`, the command an operation is
-  (its arguments, checks made before any configuration loads, usage examples
-  and the `Report` of a successful run: the output itself, a failed check, a
-  receipt of what a write touched, or a queued job to wait for), the command
-  `GROUPS`, and `WaitFlags` and `QueuedArgs` for writes that queue a job.
+  (its arguments, usage examples and the `Report` of a successful run: the
+  output itself, a failed check, a receipt of what a write touched, or a queued
+  job to wait for), the command `GROUPS`, `WaitFlags` and `QueuedArgs` for
+  writes that queue a job, and `ctrl_c` to stop early.
   It also adds the CLI-only backup transfer operations, `backups::Download`
   (written atomically to a local file) and `backups::Upload`, so a build
   without `cli` compiles no local file handling. `visit` calls

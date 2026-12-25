@@ -225,11 +225,12 @@ Lists print as tables, single resources (`databases get`, `jobs get`,
 sub-cards and sub-tables, and CSV as one row per item with booleans as
 `true`/`false`. Tables show booleans as `Yes`/`No`, fit the terminal width
 (cutting a long cell to one line ending in `…`) and print long cells whole when
-stdout is not a terminal, though always cut at a line break and without any
-escape sequence the data holds; JSON and CSV
-carry the data exactly. Help, errors, logs and tables are coloured on a terminal
-unless `NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` is set; `CLICOLOR_FORCE=1`
-colours them everywhere. `system openapi --output json` prints the served document;
+stdout is not a terminal, though always cut at a line break and without the
+escape sequences and invisible control characters the data holds; JSON and CSV
+carry the data exactly. Help, logs, tables and `error:` messages are coloured on
+a terminal unless `NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` is set;
+`CLICOLOR_FORCE=1` colours them everywhere. `profilarr:` messages are never
+coloured. `system openapi --output json` prints the served document;
 `table` and `csv` list its operations (method, path, summary). Data goes to
 stdout and logs and errors to stderr, so JSON and CSV output is safe to pipe.
 
@@ -420,9 +421,9 @@ Both binaries log to stderr, never stdout.
   `-q` warn, `-qq` error, `-qqq` silent), else `[log] level` /
   `PROFILARR_LOG_LEVEL`, else `info`; a configured value that is not a level
   logs one warning and falls back to `info`, and an invalid `RUST_LOG` logs one
-  too. Events are coloured on a terminal unless `NO_COLOR`, `CLICOLOR=0` or
-  `TERM=dumb` is set, or `TERM` is unset on Unix; `CLICOLOR_FORCE=1` colours
-  them everywhere. Debug and trace events of the
+  too. Events are coloured on a terminal unless `NO_COLOR` or `CLICOLOR=0` is
+  set. With `TERM=dumb`, or on Unix no `TERM`, they are coloured only when
+  `CLICOLOR=1` or `CI` is set. `CLICOLOR_FORCE=1` colours them everywhere. Debug and trace events of the
   `rmcp` library can quote whole MCP messages, which can carry a token, so they
   are never logged, whatever the level or `RUST_LOG`. A configuration error
   prints one `profilarr-mcp: <message>` line and exits with status 1.
