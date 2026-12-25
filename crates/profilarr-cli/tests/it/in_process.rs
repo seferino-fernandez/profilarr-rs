@@ -547,6 +547,15 @@ fn a_control_character_in_a_name_or_id_is_a_usage_error_before_any_request() {
         &["backups", "delete", "backup-a\t.tar.gz", "--yes"][..],
         &["announcements", "get", ".\t."],
         &["announcements", "get", "a\u{7f}"],
+        &[
+            "databases",
+            "create",
+            "--name",
+            "Da\tta",
+            "--repository-url",
+            "https://example.test/db",
+        ],
+        &["databases", "update", "7", "--name", "Data\n"],
     ] {
         let upstream = InMemory::new();
         let ran = run_as("json", command, &upstream);

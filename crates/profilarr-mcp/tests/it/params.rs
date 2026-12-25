@@ -56,20 +56,25 @@ fn invalid_calls() -> Vec<(&'static str, Value, &'static str)> {
             "invalid_arguments: invalid filename: ",
         ));
     }
-    for sync_strategy in [-1, -60] {
+    for (field, value, refusal) in [
+        ("sync_strategy", json!(-1), "invalid sync_strategy: "),
+        ("sync_strategy", json!(-60), "invalid sync_strategy: "),
+        ("name", json!("Da\tta"), "invalid name: "),
+        ("name", json!("Data\n"), "invalid name: "),
+    ] {
         calls.push((
             "profilarr_update_database",
-            json!({"id": 7, "sync_strategy": sync_strategy}),
-            "invalid sync_strategy: ",
+            json!({"id": 7, (field): value}),
+            refusal,
         ));
         calls.push((
             "profilarr_create_database",
             json!({
                 "name": "Main",
                 "repository_url": "https://example.test/db.git",
-                "sync_strategy": sync_strategy
+                (field): value
             }),
-            "invalid sync_strategy: ",
+            refusal,
         ));
     }
     for retention_days in [0, -1, 366] {

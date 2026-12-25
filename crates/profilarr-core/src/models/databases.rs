@@ -144,7 +144,8 @@ pub struct DatabaseInstance {
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, Serialize)]
 pub struct CreateDatabaseInput {
-    /// Sets the unique operator-facing database name.
+    /// Sets the unique operator-facing database name, without control
+    /// characters.
     pub name: String,
     /// Selects the Git repository to clone.
     pub repository_url: String,
@@ -212,6 +213,18 @@ impl CreateDatabaseInput {
     }
 }
 
+/// Rejects a database name holding a control character. Profilarr would store
+/// it, and the name would look like another one without matching it.
+pub(crate) fn check_name(name: &str) -> crate::Result<()> {
+    if name.contains(char::is_control) {
+        return Err(crate::Error::InvalidInput {
+            field: "name",
+            message: "must not contain control characters".to_string(),
+        });
+    }
+    Ok(())
+}
+
 /// Rejects a negative synchronization interval; `0` means manual only.
 pub(crate) fn check_sync_strategy(minutes: i64) -> crate::Result<()> {
     if minutes < 0 {
@@ -239,7 +252,8 @@ pub(crate) fn check_personal_access_token(token: Option<&SecretString>) -> crate
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct UpdateDatabaseInput {
-    /// Replaces the unique operator-facing database name when present.
+    /// Replaces the unique operator-facing database name when present; it must
+    /// not contain control characters.
     pub name: Option<String>,
     /// Replaces the personal access token when present. Profilarr then also
     /// requires [`Self::git_user_name`] or [`Self::git_user_email`].
@@ -264,7 +278,8 @@ pub struct UpdateDatabaseInput {
 }
 
 impl UpdateDatabaseInput {
-    /// Checks that at least one database field is present.
+    /// Checks that at least one database field is present and that each one
+    /// can be sent.
     ///
     /// ```
     /// use std::assert_matches;
@@ -280,8 +295,9 @@ impl UpdateDatabaseInput {
     /// # Errors
     ///
     /// Returns [`crate::Error::InvalidInput`] with field database update when
-    /// no field is present, with field `personal_access_token` when the token
-    /// is blank, or with field `sync_strategy` when the interval is negative.
+    /// no field is present, with field `name` when the name contains a control
+    /// character, with field `personal_access_token` when the token is blank,
+    /// or with field `sync_strategy` when the interval is negative.
     pub fn validate(&self) -> crate::Result<()> {
         if self.name.is_none()
             && self.personal_access_token.is_none()
@@ -297,6 +313,7 @@ impl UpdateDatabaseInput {
                 message: "at least one field must be provided".to_string(),
             });
         }
+        self.name.as_deref().map_or(Ok(()), check_name)?;
         check_personal_access_token(self.personal_access_token.as_ref())?;
         self.sync_strategy.map_or(Ok(()), check_sync_strategy)
     }
