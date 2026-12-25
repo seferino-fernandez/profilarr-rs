@@ -16,12 +16,13 @@ use profilarr_core::{
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, ReadBuf};
-use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::net::{TcpListener, TcpStream};
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockBuilder, MockServer, ResponseTemplate};
 
 use crate::common::{
-    announcement_id, assert_forbidden, at, backup_name, database_id, fixture, job_id, upload_name,
+    REFUSING_URL, announcement_id, assert_forbidden, at, backup_name, database_id, fixture, job_id,
+    upload_name,
 };
 
 /// The configuration of a client with the API key `test-key` for the server
@@ -142,16 +143,9 @@ async fn create_database_at(base_url: &str) -> Error {
 
 #[tokio::test]
 async fn outcome_is_known_for_connect_failure() {
-    // A socket that is bound but never listens keeps the port reserved for
-    // the whole test, so no parallel test's server can take it, and the
-    // kernel refuses every connection to it.
-    let reserved = TcpSocket::new_v4().unwrap();
-    reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let address = reserved.local_addr().unwrap();
-    let error = create_database_at(&format!("http://{address}")).await;
+    let error = create_database_at(REFUSING_URL).await;
     assert_matches!(&error, Error::Http(transport) if transport.is_connect());
     assert!(!error.outcome_unknown());
-    drop(reserved);
 }
 
 #[tokio::test]

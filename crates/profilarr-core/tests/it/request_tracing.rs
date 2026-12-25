@@ -8,11 +8,10 @@ use profilarr_core::models::UpdateDatabaseInput;
 use profilarr_core::testing::{Canned, InMemory, StatusCode};
 use profilarr_core::{Method, ProfilarrClient, SecretString};
 use serde_json::json;
-use tokio::net::TcpSocket;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::fmt::format::FmtSpan;
 
-use crate::common::{client, database_id};
+use crate::common::{REFUSING_URL, client, database_id};
 
 /// Collects everything the subscriber writes, for inspection after the run.
 #[derive(Clone, Default)]
@@ -160,18 +159,13 @@ async fn a_raw_request_records_neither_its_path_nor_its_query() {
 
 #[tokio::test]
 async fn a_transport_failure_records_one_event_with_elapsed_time() {
-    // Bound but never listening, so every connection is refused.
-    let reserved = TcpSocket::new_v4().unwrap();
-    reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let address = reserved.local_addr().unwrap();
     let client = ProfilarrClient::builder()
-        .base_url(format!("http://{address}").parse().unwrap())
+        .base_url(REFUSING_URL.parse().unwrap())
         .api_key(SecretString::from("test-key"))
         .build()
         .unwrap();
 
     let output = traced_update(&client).await;
-    drop(reserved);
 
     assert_eq!(output.matches(": new").count(), 1, "{output}");
     assert_eq!(output.lines().count(), 2, "{output}");

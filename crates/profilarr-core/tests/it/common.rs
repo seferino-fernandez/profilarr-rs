@@ -10,6 +10,13 @@ use serde_json::Value;
 /// The response fixtures, one directory per API version.
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/v1");
 
+/// A base URL that refuses every connection, because nothing listens on
+/// port 1.
+///
+/// A port that is bound but not listening would not do: macOS ignores
+/// connections to it.
+pub(super) const REFUSING_URL: &str = "http://127.0.0.1:1";
+
 /// Reads the response fixture `<name>.json`.
 pub(super) fn fixture(name: &str) -> Value {
     let path = std::path::Path::new(FIXTURES).join(format!("{name}.json"));

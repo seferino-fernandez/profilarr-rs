@@ -846,7 +846,11 @@ mod tests {
             .expect_err("the request must fail before a response")
     }
 
-    /// Answers the first bytes one connection sends with `answer` and hangs up.
+    /// Answers the first bytes one connection sends with `answer`, then reads
+    /// until the client hangs up.
+    ///
+    /// Closing with bytes left unread resets the connection, and Windows then
+    /// discards an answer the client has not read yet.
     async fn serve_once(answer: &'static [u8]) -> (SocketAddr, JoinHandle<()>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -855,6 +859,9 @@ mod tests {
             let mut request = [0_u8; 1024];
             let _read = socket.read(&mut request).await.unwrap();
             socket.write_all(answer).await.unwrap();
+            // The client may already have hung up.
+            let _closed = socket.shutdown().await;
+            let _rest = socket.read_to_end(&mut Vec::new()).await;
         });
         (address, server)
     }
@@ -1037,14 +1044,11 @@ mod tests {
 
     #[tokio::test]
     async fn http_error_names_refused_connection_and_hides_the_url() {
-        // Bound but never listening, so the port cannot be reused and every
-        // connection is refused.
-        let reserved = tokio::net::TcpSocket::new_v4().unwrap();
-        reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-        let address = reserved.local_addr().unwrap();
+        // Nothing listens on port 1. A port that is bound but not listening
+        // would not do: macOS ignores connections to it.
+        let address = "127.0.0.1:1";
         let error =
             HttpError::new(transport_error(&format!("http://{address}/x?apikey=abc")).await);
-        drop(reserved);
         assert_eq!(
             error.to_string(),
             "HTTP transport error: connection refused"
@@ -1052,7 +1056,7 @@ mod tests {
         assert!(error.is_connect());
         let source = error.source().unwrap().to_string();
         assert!(!source.contains("apikey"), "{source}");
-        assert!(!source.contains(&address.to_string()), "{source}");
+        assert!(!source.contains(address), "{source}");
     }
 
     #[tokio::test]
@@ -1091,8 +1095,8 @@ mod tests {
             .send()
             .await
             .unwrap();
-        server.await.unwrap();
         let error = HttpError::new(response.bytes().await.unwrap_err());
+        server.await.unwrap();
         assert_eq!(
             error.to_string(),
             "HTTP transport error: failed to read the response body"
