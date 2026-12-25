@@ -25,7 +25,6 @@ use crate::{BaseUrl, ConfigError, Error, ExposeSecret, Result, SecretString, Tim
 
 const USER_AGENT: &str = concat!("profilarr-rs/", env!("CARGO_PKG_VERSION"));
 const API_KEY_HEADER: HeaderName = HeaderName::from_static("x-api-key");
-const USER_AGENT_HEADER: HeaderName = reqwest::header::USER_AGENT;
 const MAX_ERROR_BODY_BYTES: usize = 8_192;
 const CUT_NOTICE: &str = "… (cut at 8192 bytes)";
 /// The fields that can hold the explanation in an error response.
@@ -46,11 +45,7 @@ pub(crate) struct Transport {
 
 /// Where a transport sends its requests.
 enum Backend {
-    Http {
-        http: reqwest::Client,
-        /// Headers a supplied HTTP client does not carry by default.
-        per_request: HeaderMap,
-    },
+    Http(reqwest::Client),
     #[cfg(feature = "test-util")]
     InMemory(crate::testing::InMemory),
 }
@@ -72,7 +67,7 @@ pub(crate) struct Settings<'a> {
     pub(crate) api_key: Option<&'a SecretString>,
     pub(crate) timeout: Duration,
     pub(crate) transfer_timeout: Duration,
-    pub(crate) http_client: Option<reqwest::Client>,
+    pub(crate) http_client: Option<reqwest::ClientBuilder>,
     #[cfg(feature = "test-util")]
     pub(crate) in_memory: Option<crate::testing::InMemory>,
 }
@@ -80,9 +75,8 @@ pub(crate) struct Settings<'a> {
 impl Transport {
     /// Builds a transport that sends `X-Api-Key` only when an API key is set.
     ///
-    /// A transport builds its own HTTP client, with the key as a sensitive
-    /// default header, unless `http_client` supplies one; then the key and the
-    /// user agent are attached to each request instead.
+    /// Its HTTP client carries the key as a sensitive default header and never
+    /// follows redirects, whether or not `http_client` supplies the builder.
     ///
     /// # Errors
     ///
@@ -95,20 +89,10 @@ impl Transport {
         #[cfg(feature = "test-util")]
         let backend = match settings.in_memory {
             Some(in_memory) => Backend::InMemory(in_memory),
-            None => http_backend(
-                settings.base_url,
-                key,
-                settings.http_client,
-                settings.timeout,
-            )?,
+            None => Backend::Http(http_client(settings.base_url, key, settings.http_client)?),
         };
         #[cfg(not(feature = "test-util"))]
-        let backend = http_backend(
-            settings.base_url,
-            key,
-            settings.http_client,
-            settings.timeout,
-        )?;
+        let backend = Backend::Http(http_client(settings.base_url, key, settings.http_client)?);
         Ok(Self {
             base_url: settings.base_url.as_url().clone(),
             backend,
@@ -164,45 +148,38 @@ impl Transport {
     }
 }
 
-/// Builds the HTTP backend, using `http_client` when one is supplied.
-fn http_backend(
+/// Builds the one HTTP client a transport sends every request through, from
+/// `supplied` when the caller brings its own builder.
+fn http_client(
     base_url: &BaseUrl,
     key: Option<HeaderValue>,
-    http_client: Option<reqwest::Client>,
-    timeout: Duration,
-) -> Result<Backend> {
-    let mut per_request = HeaderMap::new();
-    let http = if let Some(http) = http_client {
-        per_request.insert(USER_AGENT_HEADER, HeaderValue::from_static(USER_AGENT));
-        if let Some(key) = key {
-            per_request.insert(API_KEY_HEADER, key);
-        }
-        http
-    } else {
-        let mut headers = HeaderMap::new();
-        if let Some(key) = key {
-            headers.insert(API_KEY_HEADER, key);
-        }
-        configure_client(reqwest::Client::builder(), base_url, headers, timeout)
-            .build()
-            .map_err(|error| Error::Http(HttpError::new(error)))?
-    };
-    Ok(Backend::Http { http, per_request })
+    supplied: Option<reqwest::ClientBuilder>,
+) -> Result<reqwest::Client> {
+    let mut headers = HeaderMap::new();
+    if let Some(key) = key {
+        headers.insert(API_KEY_HEADER, key);
+    }
+    supplied
+        .unwrap_or_else(|| connect_settings(reqwest::Client::builder(), base_url))
+        // reqwest forwards default headers, including `X-Api-Key`, to a
+        // redirect target, even on another origin, so redirects are never
+        // followed.
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent(USER_AGENT)
+        .default_headers(headers)
+        .build()
+        .map_err(|error| Error::Http(HttpError::new(error)))
 }
 
 /// Builds the reqwest request for `wire`.
 fn http_request(
     http: &reqwest::Client,
-    per_request: &HeaderMap,
     url: Url,
     wire: WireRequest,
     timeout: Duration,
 ) -> Result<RequestBuilder> {
     let origin = url.origin().ascii_serialization();
-    let builder = http
-        .request(wire.method, url)
-        .headers(per_request.clone())
-        .timeout(timeout);
+    let builder = http.request(wire.method, url).timeout(timeout);
     Ok(match wire.body {
         WireBody::None => builder,
         WireBody::Json(value) => builder.json(&value),
@@ -232,21 +209,10 @@ fn download_byte_count(written: u64, chunk_len: usize) -> u64 {
     written.saturating_add(u64::try_from(chunk_len).unwrap_or(u64::MAX))
 }
 
-/// Configures the one HTTP client a transport sends every request through.
-fn configure_client(
-    builder: reqwest::ClientBuilder,
-    base_url: &BaseUrl,
-    headers: HeaderMap,
-    timeout: Duration,
-) -> reqwest::ClientBuilder {
-    // reqwest forwards default headers, including `X-Api-Key`, to a redirect
-    // target, even on another origin, so redirects are never followed.
-    let builder = builder
-        .redirect(reqwest::redirect::Policy::none())
-        .user_agent(USER_AGENT)
-        .default_headers(headers)
-        .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(timeout);
+/// Applies the connect, certificate and proxy settings a transport uses unless
+/// the caller supplies its own.
+fn connect_settings(builder: reqwest::ClientBuilder, base_url: &BaseUrl) -> reqwest::ClientBuilder {
+    let builder = builder.connect_timeout(CONNECT_TIMEOUT);
     // Loading the system's root certificates takes milliseconds and fails where
     // there are none, such as a minimal container image.
     let builder = if needs_root_certificates(base_url) {
@@ -379,8 +345,8 @@ impl Transport {
             TimeoutKind::Transfer => self.transfer_timeout,
         };
         match &self.backend {
-            Backend::Http { http, per_request } => {
-                let response = http_request(http, per_request, url.clone(), wire, limit)?
+            Backend::Http(http) => {
+                let response = http_request(http, url.clone(), wire, limit)?
                     .send()
                     .await
                     .map_err(|error| timeout.classify(error))?;
@@ -788,14 +754,9 @@ mod tests {
         let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let proxy_url = format!("http://{}", proxy.local_addr().unwrap());
         let builder = reqwest::Client::builder().proxy(reqwest::Proxy::all(proxy_url).unwrap());
-        let client = super::configure_client(
-            builder,
-            &BaseUrl::parse(base_url).unwrap(),
-            reqwest::header::HeaderMap::new(),
-            Duration::from_secs(30),
-        )
-        .build()
-        .unwrap();
+        let client = super::connect_settings(builder, &BaseUrl::parse(base_url).unwrap())
+            .build()
+            .unwrap();
         tokio::select! {
             accepted = proxy.accept() => {
                 accepted.unwrap();

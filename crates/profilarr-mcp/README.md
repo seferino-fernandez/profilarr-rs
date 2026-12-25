@@ -56,8 +56,7 @@ open while polling. Use `profilarr backups upload|download` and
 List and get tools (`profilarr_list_*`, `profilarr_get_database`,
 `profilarr_get_job`, `profilarr_get_announcement` and `profilarr_get_status`)
 return a compact view of each model by default and the full model with
-`verbose: true`. A list result is `{ items, count }`; `page`, `page_size` and
-`total_records` are omitted because Profilarr's lists are unpaged. Every tool
+`verbose: true`. A list result is `{ items, count }`. Every tool
 advertises an output schema; a list or get tool's schema accepts the compact
 view or the full model. Input schemas stay within 4 KiB and output schemas
 within 8 KiB, and every object in them is closed.

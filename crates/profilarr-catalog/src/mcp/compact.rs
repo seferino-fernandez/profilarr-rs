@@ -6,9 +6,9 @@ use std::borrow::Cow;
 use jiff::Timestamp;
 use profilarr_core::models::{
     AnnouncementDetail, AnnouncementId, AnnouncementSeverity, AnnouncementSummary, ArrInstance,
-    ArrInstanceId, ArrType, BackupFile, BackupName, DatabaseId, DatabaseInstance, JobId,
-    JobResponse, JobRunStatus, JobStatus, StatusAnnouncements, StatusArr, StatusBackups,
-    StatusDatabase, StatusJobs, StatusResponse,
+    ArrInstanceId, ArrType, BackupFile, DatabaseId, DatabaseInstance, JobId, JobResponse,
+    JobRunStatus, JobStatus, StatusAnnouncements, StatusArr, StatusBackups, StatusDatabase,
+    StatusJobs, StatusResponse,
 };
 use schemars::generate::SchemaGenerator;
 use schemars::{JsonSchema, Schema, json_schema};
@@ -246,7 +246,7 @@ impl Compact for ArrInstance {
 pub struct CompactBackup {
     /// Archive filename.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub filename: Option<BackupName>,
+    pub filename: Option<String>,
     /// When the archive was created.
     #[serde(serialize_with = "profilarr_core::models::timestamp::serialize")]
     #[schemars(with = "String", extend("format" = "date-time"))]
@@ -493,8 +493,12 @@ mod tests {
                 .contains("\"description\"")
         );
         assert!(definitions["CompactJob"]["description"].is_string());
+        let list = definitions["JobResponseViewList"]["properties"]
+            .as_object()
+            .unwrap();
+        assert_eq!(list.keys().collect::<Vec<_>>(), ["items", "count"]);
         assert_eq!(
-            definitions["JobResponseViewList"]["properties"]["items"]["items"],
+            list["items"]["items"],
             json!({"$ref": "#/$defs/JobResponseView"})
         );
         assert_eq!(

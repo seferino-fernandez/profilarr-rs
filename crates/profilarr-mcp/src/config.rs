@@ -34,16 +34,25 @@ pub enum ConfirmDestructive {
     Off,
 }
 
+/// Every spelling of a [`ConfirmDestructive`], as an error names them.
+const CONFIRM_MODES: &str = "one of auto, require, off";
+
+/// The error of parsing a [`ConfirmDestructive`] from any other text. It does
+/// not repeat the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("expected {CONFIRM_MODES}")]
+pub struct ParseConfirmDestructiveError;
+
 impl FromStr for ConfirmDestructive {
-    type Err = ();
+    type Err = ParseConfirmDestructiveError;
 
     /// Parses `auto`, `require` or `off`, in any case.
-    fn from_str(value: &str) -> Result<Self, ()> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.to_ascii_lowercase().as_str() {
             "auto" => Ok(Self::Auto),
             "require" => Ok(Self::Require),
             "off" => Ok(Self::Off),
-            _ => Err(()),
+            _ => Err(ParseConfirmDestructiveError),
         }
     }
 }
@@ -137,11 +146,7 @@ fn apply_mcp_env(mcp: &mut McpConfig, env: &impl Env) -> profilarr_core::Result<
         // `usize::MAX` is effectively unbounded.
         mcp.max_response_bytes = usize::try_from(val).unwrap_or(usize::MAX);
     }
-    if let Some(val) = env_parse(
-        env,
-        ENV_MCP_CONFIRM_DESTRUCTIVE,
-        "one of auto, require, off",
-    )? {
+    if let Some(val) = env_parse(env, ENV_MCP_CONFIRM_DESTRUCTIVE, CONFIRM_MODES)? {
         mcp.confirm_destructive = val;
     }
     if let Some(val) = env_parse_bool(env, ENV_MCP_READ_ONLY)? {
@@ -359,6 +364,12 @@ confirm_destructive = "require"
             let config = ServerConfig::load_with_env(ServerOverrides::default(), &env).unwrap();
             assert_eq!(config.mcp.confirm_destructive, expected, "{raw:?}");
         }
+    }
+
+    #[test]
+    fn an_unknown_confirm_destructive_mode_is_refused_with_the_known_ones() {
+        let error = "sometimes".parse::<ConfirmDestructive>().unwrap_err();
+        assert_eq!(error.to_string(), "expected one of auto, require, off");
     }
 
     #[test]

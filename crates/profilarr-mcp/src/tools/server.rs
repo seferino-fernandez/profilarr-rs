@@ -32,10 +32,10 @@ impl ServerHandler for AppTools {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<ListToolsResult, McpError>> + MaybeSendFuture + '_ {
-        let tools = if self.read_only {
-            &self.read_only_tools
+        let tools = if self.0.read_only {
+            &self.0.read_only_tools
         } else {
-            &self.all_tools
+            &self.0.all_tools
         };
         std::future::ready(Ok(ListToolsResult::with_all_items(tools.to_vec())
             .with_ttl_ms(300_000)
@@ -50,7 +50,7 @@ impl ServerHandler for AppTools {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        let Some(entry) = self.entries.get(request.name.as_ref()) else {
+        let Some(entry) = self.0.entries.get(request.name.as_ref()) else {
             // Quoted, so a line break in the name cannot pass for a log line.
             tracing::info!(tool = ?shortened(&request.name), "call_tool: tool not found");
             return Err(McpError::invalid_params("tool not found", None));
@@ -59,13 +59,13 @@ impl ServerHandler for AppTools {
         Ok(
             match self.admit(entry, request, confirmation_channel(&context)) {
                 Ok(Admitted::Run(call)) => {
-                    enforce_response_budget(call.await, self.max_response_bytes).into()
+                    enforce_response_budget(call.await, self.0.max_response_bytes).into()
                 }
                 Ok(Admitted::ConfirmMrtr(input_required)) => input_required.into(),
                 Ok(Admitted::ConfirmLegacy { prompt, call }) => {
                     match elicit_legacy(&context, prompt).await {
                         Ok(()) => {
-                            enforce_response_budget(call.await, self.max_response_bytes).into()
+                            enforce_response_budget(call.await, self.0.max_response_bytes).into()
                         }
                         Err(message) => tool_error(message).into(),
                     }
@@ -76,9 +76,10 @@ impl ServerHandler for AppTools {
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
-        self.entries
+        self.0
+            .entries
             .get(name)
-            .filter(|entry| !self.read_only || entry.read_only)
+            .filter(|entry| !self.0.read_only || entry.read_only)
             .map(|entry| entry.tool.clone())
     }
 }

@@ -141,6 +141,7 @@ pub struct ConfigOverrides {
 /// configuration file unless [`Path::exists`] confirms one, so a lookup that
 /// fails, for example on permission denied, also falls back to defaults.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ConfigPathSource {
     /// The caller passed the path, typically from a `--config` flag.
     Explicit,
@@ -383,7 +384,7 @@ fn resolve_api_key(
     file_key_path: Option<String>,
     env: &impl Env,
 ) -> Result<Option<SecretString>> {
-    let (key, source) = if let Some(key) = override_key {
+    let (key, layer) = if let Some(key) = override_key {
         (key, "--api-key")
     } else if let Some(key) = env_text(env, env::API_KEY)? {
         (SecretString::from(key), env::API_KEY)
@@ -401,7 +402,7 @@ fn resolve_api_key(
         }
     };
     if key.expose_secret().trim().is_empty() {
-        return Err(Error::Config(ConfigError::EmptyApiKey { source }));
+        return Err(Error::Config(ConfigError::EmptyApiKey { layer }));
     }
     Ok(Some(key))
 }
@@ -424,13 +425,9 @@ fn default_config_path(config_dir: Option<PathBuf>, home_dir: Option<PathBuf>) -
 /// a bad extension value.
 fn parse_config_document<X: DeserializeOwned>(path: &Path, text: &str) -> Result<(ConfigFile, X)> {
     let parse_error = |error: &toml::de::Error| {
-        let (line, column) = error
-            .span()
-            .map_or((0, 0), |span| line_and_column(text, span.start));
         Error::Config(ConfigError::Parse {
             path: path.to_path_buf(),
-            line,
-            column,
+            position: error.span().map(|span| line_and_column(text, span.start)),
             message: publishable(error.message()),
         })
     };
@@ -502,7 +499,7 @@ fn read_resolved_config(
     let Some((path, path_source)) = resolved else {
         return Ok(None);
     };
-    let named_by = match path_source {
+    let var = match path_source {
         // Any failed lookup at a default location, such as permission denied or
         // a symlink loop, means there is no file.
         ConfigPathSource::Default if !path.exists() => return Ok(None),
@@ -512,8 +509,8 @@ fn read_resolved_config(
                 Err(source) => Err(Error::Config(ConfigError::Read { path, source })),
             };
         }
-        ConfigPathSource::Explicit => "",
-        ConfigPathSource::Env => " set by PROFILARR_CONFIG",
+        ConfigPathSource::Explicit => None,
+        ConfigPathSource::Env => Some(env::CONFIG),
     };
     match std::fs::read_to_string(&path) {
         Ok(text) => Ok(Some((path, text))),
@@ -524,7 +521,7 @@ fn read_resolved_config(
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
             ) =>
         {
-            Err(Error::Config(ConfigError::FileNotFound { path, named_by }))
+            Err(Error::Config(ConfigError::FileNotFound { path, var }))
         }
         Err(source) => Err(Error::Config(ConfigError::Read { path, source })),
     }
@@ -703,10 +700,10 @@ mod tests {
                     layers = layers.set(Layer::Env, "valid-key");
                 }
                 let error = layers.load(&directory).unwrap_err();
-                let Error::Config(ConfigError::EmptyApiKey { source }) = error else {
+                let Error::Config(ConfigError::EmptyApiKey { layer: named }) = error else {
                     panic!("{layer:?} {blank:?}: {error:?}");
                 };
-                assert_eq!(source, layer.name(), "{blank:?}");
+                assert_eq!(named, layer.name(), "{blank:?}");
             }
         }
     }
@@ -803,7 +800,11 @@ mod tests {
             let path = write_config(&directory, text);
             let error = Config::load_with_env(at(&path), &MapEnv::new()).unwrap_err();
             let rendered = format!("{:#}", DisplayChain(&error));
-            let Error::Config(ConfigError::Parse { line, .. }) = &error else {
+            let Error::Config(ConfigError::Parse {
+                position: Some((line, _column)),
+                ..
+            }) = &error
+            else {
                 panic!("{text:?}: {error:?}");
             };
             assert_eq!(*line, 2, "{rendered}");
@@ -817,17 +818,21 @@ mod tests {
     #[test]
     fn type_error_reports_its_line_and_column() {
         let error = failing_config("[http]\n\ntimeout_secs = \"x\"\n", &MapEnv::new());
-        let Error::Config(ConfigError::Parse { line, column, .. }) = error else {
+        let Error::Config(ConfigError::Parse { position, .. }) = error else {
             panic!("{error:?}");
         };
-        assert_eq!((line, column), (3, 16));
+        assert_eq!(position, Some((3, 16)));
     }
 
     #[test]
     fn a_zero_timeout_in_the_file_is_an_error_with_its_place() {
         for key in ["timeout_secs", "transfer_timeout_secs"] {
             let error = failing_config(&format!("[http]\n{key} = 0\n"), &MapEnv::new());
-            let Error::Config(ConfigError::Parse { line, .. }) = error else {
+            let Error::Config(ConfigError::Parse {
+                position: Some((line, _column)),
+                ..
+            }) = error
+            else {
                 panic!("{key}: {error:?}");
             };
             assert_eq!(line, 2, "{key}");
@@ -1039,7 +1044,7 @@ mod tests {
         let err = Config::load_with_env(at(&missing), &MapEnv::new()).unwrap_err();
         assert!(matches!(
             &err,
-            Error::Config(ConfigError::FileNotFound { named_by: "", .. })
+            Error::Config(ConfigError::FileNotFound { var: None, .. })
         ));
         assert_eq!(
             err.to_string(),
@@ -1272,7 +1277,7 @@ mod tests {
         let err = result.unwrap_err();
         let Error::Config(ConfigError::Parse {
             path: reported,
-            line: 2,
+            position: Some((2, _column)),
             ..
         }) = err
         else {

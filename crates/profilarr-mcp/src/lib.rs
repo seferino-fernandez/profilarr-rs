@@ -8,5 +8,5 @@ mod stdio;
 mod tools;
 
 pub use app::{command, run};
-pub use config::{ConfirmDestructive, McpConfig};
+pub use config::{ConfirmDestructive, McpConfig, ParseConfirmDestructiveError};
 pub use tools::AppTools;

@@ -13,7 +13,7 @@ pub(super) fn tool_error(message: impl Into<String>) -> CallToolResult {
 /// [`Error::public_message`], then the next step after a write under `policy`
 /// that may have taken effect.
 pub(super) fn error_text(error: &Error, policy: Policy) -> String {
-    let mut text = error.public_message().into_owned();
+    let mut text = error.public_message();
     if !policy.read_only && error.outcome_unknown() {
         text.push_str("; the request may have reached Profilarr; list before retrying");
     }

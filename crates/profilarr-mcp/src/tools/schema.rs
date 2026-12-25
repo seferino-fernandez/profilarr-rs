@@ -8,15 +8,8 @@ use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value};
 
-/// The draft 2020-12 schema of `T`, for serializing when `serialize` is set
-/// and for deserializing otherwise, without its top-level description.
-fn root_schema<T: JsonSchema>(serialize: bool) -> Arc<JsonObject> {
-    let settings = SchemaSettings::draft2020_12();
-    let settings = if serialize {
-        settings.for_serialize()
-    } else {
-        settings.for_deserialize()
-    };
+/// The schema of `T` under `settings`, without its top-level description.
+fn root_schema<T: JsonSchema>(settings: SchemaSettings) -> Arc<JsonObject> {
     let mut schema = settings.into_generator().into_root_schema_for::<T>();
     let object = schema.ensure_object();
     object.remove("description");
@@ -26,7 +19,7 @@ fn root_schema<T: JsonSchema>(serialize: bool) -> Arc<JsonObject> {
 /// The input schema of a tool whose arguments decode as `P`, without its
 /// top-level title.
 pub(super) fn input_schema<P: JsonSchema>() -> Arc<JsonObject> {
-    let mut schema = root_schema::<P>(false);
+    let mut schema = root_schema::<P>(SchemaSettings::draft2020_12().for_deserialize());
     Arc::make_mut(&mut schema).remove("title");
     schema
 }
@@ -34,7 +27,7 @@ pub(super) fn input_schema<P: JsonSchema>() -> Arc<JsonObject> {
 /// The output schema of a tool returning `R`, describing what serde emits:
 /// models carrying wire flags decode `0`/`1` but serialize `true`/`false`.
 pub(super) fn output_schema<R: JsonSchema>() -> Arc<JsonObject> {
-    root_schema::<R>(true)
+    root_schema::<R>(SchemaSettings::draft2020_12().for_serialize())
 }
 
 /// Recursively sets `additionalProperties: false` on every object schema node

@@ -12,9 +12,9 @@ zero-sized type implementing `Operation`, whose `Spec` carries:
   `long_about`);
 - its safety `Policy`, one of the presets below;
 - its `Adapters`: the CLI face (`cli` feature: command group, leaf name,
-  optional top-level shortcut, display order) and, unless the operation is
-  CLI-only with a stated reason, the MCP face (`mcp` feature: tool name,
-  title, description);
+  optional top-level shortcut) and, unless the operation is CLI-only with a
+  stated reason, the MCP face (`mcp` feature: tool name, title,
+  description);
 - its default table and CSV `View` of the output.
 
 Each operation also has typed `Params`, an `Output`, and an async `call` that

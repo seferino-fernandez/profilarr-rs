@@ -81,7 +81,7 @@ fn prepare<O: McpOperation>(tools: &AppTools, arguments: Value) -> Result<ToolFu
     let (params, shape) = O::params(decode::<O::Args>(arguments)?);
     O::check(&params).map_err(|error| error_text(&error, O::SPEC.policy))?;
     Ok(Box::pin(async move {
-        match O::handle_tool(&tools.client, (params, shape)).await {
+        match O::handle_tool(&tools.0.client, (params, shape)).await {
             Ok(result) => serde_json::to_value(result).map_or_else(
                 |error| {
                     tracing::warn!(%error, "the tool result does not serialize");

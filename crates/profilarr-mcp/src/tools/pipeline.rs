@@ -48,7 +48,7 @@ impl AppTools {
         mut request: CallToolRequestParams,
         channel: ConfirmationChannel,
     ) -> Result<Admitted<'_>, String> {
-        if self.read_only && !entry.read_only {
+        if self.0.read_only && !entry.read_only {
             return Err(format!(
                 "read_only: the server runs in read-only mode, and {} modifies Profilarr",
                 request.name
@@ -66,13 +66,13 @@ impl AppTools {
                 request.name
             )),
             Gate::AskMrtr => match request.request_state.as_deref() {
-                None => Ok(Admitted::ConfirmMrtr(self.confirmations.request(
+                None => Ok(Admitted::ConfirmMrtr(self.0.confirmations.request(
                     &request.name,
                     form_params(&request.name, entry.effect, &arguments)?,
                     &arguments,
                 )?)),
                 Some(sealed) => {
-                    self.confirmations.verify(sealed, &request, &arguments)?;
+                    self.0.confirmations.verify(sealed, &request, &arguments)?;
                     Ok(Admitted::Run(call))
                 }
             },
@@ -87,7 +87,7 @@ impl AppTools {
         if !entry.needs_confirm {
             return Gate::Run;
         }
-        match (self.confirm_destructive, channel) {
+        match (self.0.confirm_destructive, channel) {
             (ConfirmDestructive::Off, _)
             | (ConfirmDestructive::Auto, ConfirmationChannel::None) => Gate::Run,
             (ConfirmDestructive::Auto | ConfirmDestructive::Require, ConfirmationChannel::Mrtr) => {

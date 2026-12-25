@@ -66,7 +66,6 @@ macro_rules! spec {
             group: $group,
             name: $leaf,
             shortcut: $crate::macros::spec!(@shortcut $about $(, $shortcut)?),
-            display_order: None,
         }
     };
     (@first $first:literal $(, $rest:literal)*) => {

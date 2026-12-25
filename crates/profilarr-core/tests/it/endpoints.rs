@@ -7,8 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use profilarr_core::models::{
     AnnouncementId, ArrInstanceId, ArrType, BackupName, BackupSchedule, BackupSettingsUpdate,
-    ConflictStrategy, CreateDatabaseInput, DatabaseId, HealthStatus, JobRunStatus,
-    MAX_BACKUP_UPLOAD_BYTES, StatusSyncStrategy, UpdateDatabaseInput,
+    ConflictStrategy, CreateDatabaseInput, CurrentBackupSchedule, DatabaseId, HealthStatus,
+    JobRunStatus, MAX_BACKUP_UPLOAD_BYTES, StatusSyncStrategy, UpdateDatabaseInput,
 };
 use profilarr_core::testing::{Canned, InMemory, RecordedBody, RecordedRequest, StatusCode};
 use profilarr_core::{
@@ -854,7 +854,7 @@ async fn backup_operations_match_wire_contract() {
             .await
             .unwrap()
             .schedule,
-        BackupSchedule::Weekly
+        CurrentBackupSchedule::Weekly
     );
 
     let backups = ["api", "v1", "backups"];

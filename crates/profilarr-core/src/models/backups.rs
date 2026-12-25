@@ -1,9 +1,10 @@
 //! Backup archive metadata, automatic scheduling, and settings updates.
 //!
 //! [`BackupFile`] describes stored archives, while [`BackupSettings`] reports
-//! automatic-backup behavior. Build a partial [`BackupSettingsUpdate`] and call
-//! [`BackupSettingsUpdate::validate`](crate::models::BackupSettingsUpdate::validate)
-//! before sending it to Profilarr.
+//! automatic-backup behavior. [`BackupSettingsUpdate`] changes some of it.
+//!
+//! Requests take the strict [`BackupName`], [`BackupUploadName`] and
+//! [`BackupSchedule`]; responses carry whatever Profilarr sent.
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,26 @@ wire_enum! {
     }
 }
 
+wire_enum! {
+    open
+    /// Reports how often Profilarr creates automatic backups.
+    ///
+    /// An update takes the strict [`BackupSchedule`] instead; parse one from
+    /// [`Self::as_str`] to send a reported schedule back.
+    #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+    pub enum CurrentBackupSchedule {
+        /// Runs an automatic backup every hour.
+        Hourly => "hourly",
+        /// Runs an automatic backup every day.
+        #[default]
+        Daily => "daily",
+        /// Runs an automatic backup every week.
+        Weekly => "weekly",
+        /// Runs an automatic backup every month.
+        Monthly => "monthly",
+    }
+}
+
 /// Reports whether `value` is one `.tar.gz` path segment that cannot climb
 /// out of Profilarr's backup directory and holds no control character.
 fn is_tar_gz_segment(value: &str) -> bool {
@@ -57,7 +78,7 @@ fn is_tar_gz_segment(value: &str) -> bool {
 /// path segment without control characters.
 ///
 /// Download and deletion take this type, so an unsafe name is rejected when
-/// it is parsed or decoded, before any request is built.
+/// it is parsed, before any request is built.
 ///
 /// ```
 /// use profilarr_core::{Error, models::BackupName};
@@ -219,8 +240,9 @@ impl std::fmt::Display for BackupUploadName {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupFile {
-    /// Names the stored archive used by download and deletion operations.
-    pub filename: Option<BackupName>,
+    /// Names the stored archive as Profilarr reports it. Parse it as a
+    /// [`BackupName`] to download or delete the archive.
+    pub filename: Option<String>,
     /// Records the archive modification time used as its creation time.
     #[serde(with = "crate::models::timestamp")]
     #[cfg_attr(
@@ -250,8 +272,9 @@ pub struct BackupCreateResponse {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupUploadResponse {
-    /// Names the stored archive, which may differ from the uploaded name.
-    pub filename: Option<BackupUploadName>,
+    /// Names the stored archive, which may differ from the uploaded name. Parse
+    /// it as a [`BackupName`] to download or delete the archive.
+    pub filename: Option<String>,
     /// Measures the stored archive size in bytes.
     pub size: i64,
     /// Provides the server-formatted archive size for display.
@@ -271,8 +294,8 @@ pub struct DeleteBackupResponse {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupSettings {
-    /// Selects the cadence used when automatic backups are enabled.
-    pub schedule: BackupSchedule,
+    /// Reports the cadence used when automatic backups are enabled.
+    pub schedule: CurrentBackupSchedule,
     /// Sets how many days archives remain before automatic cleanup.
     pub retention_days: i64,
     /// Controls whether Profilarr creates backups automatically.
@@ -433,6 +456,43 @@ mod tests {
             serde_json::to_value(&file).unwrap()["created"],
             "2026-07-21T12:00:00.250Z"
         );
+    }
+
+    #[test]
+    fn responses_accept_a_file_name_no_request_would_send() {
+        for filename in ["../old backup.zip", "backup-a\tb.tar.gz", ""] {
+            let listed = serde_json::json!({
+                "filename": filename,
+                "created": "2026-07-21T12:00:00Z",
+                "size": 10,
+                "sizeFormatted": "10 B"
+            });
+            let file: super::BackupFile = serde_json::from_value(listed.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&file).unwrap(), listed);
+
+            let stored = serde_json::json!({
+                "filename": filename,
+                "size": 10,
+                "sizeFormatted": "10 B"
+            });
+            let upload: super::BackupUploadResponse =
+                serde_json::from_value(stored.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&upload).unwrap(), stored);
+        }
+    }
+
+    #[test]
+    fn settings_keep_a_schedule_this_client_does_not_know() {
+        let wire = serde_json::json!({
+            "schedule": "fortnightly",
+            "retentionDays": 30,
+            "enabled": true,
+            "includeDatabase": true,
+            "compressionEnabled": true
+        });
+        let settings: super::BackupSettings = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(settings.schedule.to_string(), "fortnightly");
+        assert_eq!(serde_json::to_value(&settings).unwrap(), wire);
     }
 
     #[test]

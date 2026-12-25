@@ -7,26 +7,23 @@ use std::pin::pin;
 
 use profilarr_core::models::{BackupName, BackupUploadName, BackupUploadResponse};
 use profilarr_core::{Error, ProfilarrClient};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::atomic_file::{AtomicFile, Replace, context};
 use crate::macros::spec;
 use crate::{Column, Operation, Spec, View};
 
 /// The backup to download, and where to write it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "cli", derive(clap::Args))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, clap::Args)]
 pub struct DownloadParams {
     /// Server-side backup filename.
     pub filename: BackupName,
     /// Destination file, or a directory to save into under the server-side
     /// filename [default: the current directory].
-    #[cfg_attr(feature = "cli", arg(long))]
+    #[arg(long)]
     pub dest: Option<PathBuf>,
     /// Atomically replace an existing destination.
-    #[cfg_attr(feature = "cli", arg(long))]
-    #[serde(default)]
+    #[arg(long)]
     pub force: bool,
 }
 
@@ -149,9 +146,7 @@ fn interrupted(destination: &Path) -> Error {
 }
 
 /// The local archive to upload.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "cli", derive(clap::Args))]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, clap::Args)]
 pub struct UploadParams {
     /// Local `.tar.gz` archive path.
     pub path: PathBuf,
@@ -257,7 +252,7 @@ impl crate::cli::CliOperation for Upload {
         output: &BackupUploadResponse,
     ) -> profilarr_core::Result<crate::cli::Report> {
         Ok(crate::cli::Report::Receipt(crate::cli::Touched::Backups(
-            output.filename.iter().map(ToString::to_string).collect(),
+            output.filename.iter().cloned().collect(),
         )))
     }
 }

@@ -1,14 +1,12 @@
-//! Connected Arr instances and custom-format scoring models.
+//! Connected Arr instances.
 //!
 //! [`ArrInstance`] describes a configured service identified by [`ArrType`].
-//! [`CustomFormatRef`] and [`ScoreBreakdownItem`] provide compact custom-format
-//! data used by related API responses.
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use super::ArrInstanceId;
 use super::wire_enum::wire_enum;
-use super::{ArrInstanceId, CustomFormatId};
 
 wire_enum! {
     open
@@ -94,27 +92,6 @@ pub struct ArrInstance {
         schemars(with = "String", extend("format" = "date-time"))
     )]
     pub updated_at: Timestamp,
-}
-
-/// Identifies a custom format without embedding its complete definition.
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct CustomFormatRef {
-    /// Identifies the custom format in Profilarr's database.
-    pub id: Option<CustomFormatId>,
-    /// Provides the custom format's display name.
-    pub name: String,
-}
-
-/// Associates a custom format with its contribution to a quality-profile score.
-#[derive(Debug, Clone, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ScoreBreakdownItem {
-    /// Names the custom format contributing to the score.
-    pub name: String,
-    /// Records the score assigned by the quality profile.
-    pub score: i64,
 }
 
 #[cfg(test)]

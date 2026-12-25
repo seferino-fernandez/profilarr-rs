@@ -2,8 +2,9 @@
 //!
 //! [`DatabaseInstance`] represents a configured repository with credentials
 //! removed. Use [`CreateDatabaseInput`] to link one and [`UpdateDatabaseInput`]
-//! to change selected settings. [`ConflictStrategy`] controls reconciliation
-//! between local customizations and upstream changes.
+//! to change selected settings. [`ConflictStrategy`] chooses how local
+//! customizations and upstream changes are reconciled, and
+//! [`CurrentConflictStrategy`] reports the choice in effect.
 
 use jiff::Timestamp;
 use secrecy::ExposeSecret;
@@ -29,6 +30,25 @@ wire_enum! {
     /// ```
     #[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Hash)]
     pub enum ConflictStrategy {
+        /// Applies upstream values over conflicting local customizations.
+        #[default]
+        Override => "override",
+        /// Aligns local customizations with the incoming upstream values.
+        Align => "align",
+        /// Leaves each conflict for an explicit operator decision.
+        Ask => "ask",
+    }
+}
+
+wire_enum! {
+    open
+    /// Reports how a linked database reconciles local customizations with
+    /// upstream changes.
+    ///
+    /// A request takes the strict [`ConflictStrategy`] instead; parse one from
+    /// [`Self::as_str`] to send a reported strategy back.
+    #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+    pub enum CurrentConflictStrategy {
         /// Applies upstream values over conflicting local customizations.
         #[default]
         Override => "override",
@@ -90,8 +110,8 @@ pub struct DatabaseInstance {
     pub git_user_name: Option<String>,
     /// Provides the Git author email for commits when configured.
     pub git_user_email: Option<String>,
-    /// Controls how synchronization handles local and upstream conflicts.
-    pub conflict_strategy: ConflictStrategy,
+    /// Reports how synchronization handles local and upstream conflicts.
+    pub conflict_strategy: CurrentConflictStrategy,
     /// Records the last successful synchronization time, or remains absent before success.
     #[serde(default, with = "crate::models::timestamp::option")]
     #[cfg_attr(
@@ -327,6 +347,18 @@ mod tests {
         assert_eq!(wire["last_synced_at"], "2026-07-22T08:15:30Z");
         assert!(wire.get("git_user_name").is_none(), "{wire}");
         assert!(wire.get("git_user_email").is_none(), "{wire}");
+    }
+
+    #[test]
+    fn database_keeps_a_conflict_strategy_this_client_does_not_know() {
+        let mut body = database_wire();
+        body["conflict_strategy"] = serde_json::json!("merge");
+        let database: DatabaseInstance = serde_json::from_value(body).unwrap();
+        assert_eq!(database.conflict_strategy.to_string(), "merge");
+        assert_eq!(
+            serde_json::to_value(&database).unwrap()["conflict_strategy"],
+            "merge"
+        );
     }
 
     #[test]

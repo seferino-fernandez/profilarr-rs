@@ -2,7 +2,8 @@
 //! support for string enums.
 //!
 //! `open` enums keep an unrecognized value in `Other` so a response never
-//! fails to decode because Profilarr added a state. `closed` enums reject
+//! fails to decode because Profilarr added a state. They are
+//! `#[non_exhaustive]`, so naming that state later breaks no caller. `closed` enums reject
 //! unknown values. `request` enums are closed and inline their closed value
 //! list into a containing schema, so a schema consumer can reject an unknown
 //! value before any request is sent.
@@ -14,7 +15,7 @@ macro_rules! wire_enum {
     (open $(#[$meta:meta])* $vis:vis enum $name:ident {
         $($(#[$variant_meta:meta])* $variant:ident => $wire:literal $(| $alias:literal)*),+ $(,)?
     }) => {
-        $crate::models::wire_enum::wire_enum!(@define [$(#[$meta])*] $vis $name {
+        $crate::models::wire_enum::wire_enum!(@define [$(#[$meta])* #[non_exhaustive]] $vis $name {
             $($(#[$variant_meta])* $variant => $wire $(| $alias)*),+
         } {
             /// Keeps a value this client does not recognize exactly as received.

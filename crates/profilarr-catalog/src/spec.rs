@@ -140,9 +140,6 @@ pub struct CliFace {
     pub name: &'static str,
     /// A top-level command that runs the operation outside its group.
     pub shortcut: Option<Shortcut>,
-    /// An explicit position among the group's commands; otherwise the
-    /// catalogue order decides.
-    pub display_order: Option<usize>,
 }
 
 /// A top-level command that runs an operation outside its group.

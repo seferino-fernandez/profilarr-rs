@@ -2,6 +2,7 @@
 //! encoding, redirects, timeouts, connection failures and the error-body cap
 //! on the wire.
 
+use std::assert_matches;
 use std::io::Cursor;
 use std::time::{Duration, Instant};
 
@@ -938,23 +939,27 @@ async fn timeout_limits_each_request() {
 }
 
 #[tokio::test]
-async fn supplied_http_client_carries_the_api_key_per_request() {
+async fn a_supplied_http_client_sends_the_api_key_and_keeps_its_own_headers() {
     let server = Upstream::start().await;
     Mock::given(method("GET"))
         .and(path("/api/v1/arr"))
         .and(header("X-Api-Key", "test-key"))
+        .and(header("User-Agent", USER_AGENT))
+        .and(header("X-Gateway", "home"))
         .respond_with(ResponseTemplate::new(200).set_body_json(fixture("list_arr_instances.empty")))
         .expect(1)
         .mount(&server.server)
         .await;
-    let http = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap();
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert("X-Gateway", "home".parse().unwrap());
     let client = ProfilarrClient::builder()
         .base_url(server.uri().parse().unwrap())
         .api_key(SecretString::from("test-key"))
-        .http_client(http)
+        .http_client(
+            reqwest::Client::builder()
+                .user_agent("other")
+                .default_headers(headers),
+        )
         .build()
         .unwrap();
 
@@ -964,30 +969,28 @@ async fn supplied_http_client_carries_the_api_key_per_request() {
 }
 
 #[tokio::test]
-async fn supplied_http_client_reports_a_redirect() {
+async fn a_supplied_http_client_never_follows_a_redirect() {
     let server = Upstream::start().await;
     Mock::given(method("GET"))
         .and(path("/api/v1/arr"))
         .respond_with(ResponseTemplate::new(302).insert_header("Location", "/elsewhere"))
         .mount(&server.server)
         .await;
-    let http = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap();
+    Mock::given(path("/elsewhere"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(0)
+        .mount(&server.server)
+        .await;
     let client = ProfilarrClient::builder()
         .base_url(server.uri().parse().unwrap())
         .api_key(SecretString::from("test-key"))
-        .http_client(http)
+        .http_client(reqwest::Client::builder().redirect(reqwest::redirect::Policy::limited(10)))
         .build()
         .unwrap();
 
     let error = client.arr().list().await.unwrap_err();
 
-    assert!(
-        matches!(error, Error::Redirected { status: 302, .. }),
-        "{error:?}"
-    );
+    assert_matches!(error, Error::Redirected { status: 302, .. });
 }
 
 #[tokio::test]

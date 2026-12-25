@@ -131,10 +131,6 @@ fn leaf<O: CliOperation>(name: &'static str) -> Command {
     let mut command = O::Args::augment_args(Command::new(name))
         .about(summary(O::SPEC.about))
         .long_about(O::SPEC.long_about);
-    let face = O::SPEC.adapters.cli();
-    if let Some(order) = face.display_order {
-        command = command.display_order(order);
-    }
     if let Some(examples) = O::EXAMPLES {
         command = command.after_long_help(examples);
     }

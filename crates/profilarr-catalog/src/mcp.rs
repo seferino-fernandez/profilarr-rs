@@ -10,7 +10,7 @@ mod verbose;
 pub use compact::{
     Compact, CompactAnnouncement, CompactAnnouncementDetail, CompactArrInstance, CompactBackup,
     CompactDatabase, CompactJob, CompactJobRun, CompactStatus, CompactStatusArr,
-    CompactStatusDatabase, Shaped,
+    CompactStatusArrDrift, CompactStatusDatabase, Shaped,
 };
 pub use items::Items;
 pub use openapi::OpenApiSummary;

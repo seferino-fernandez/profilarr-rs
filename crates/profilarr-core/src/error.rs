@@ -1,6 +1,5 @@
 //! Defines failures returned by Profilarr configuration and API operations.
 
-use std::borrow::Cow;
 use std::error::Error as StdError;
 use std::fmt;
 use std::path::PathBuf;
@@ -22,6 +21,7 @@ const REDIRECT_HINT: &str =
 
 /// Identifies which total-timeout limit an HTTP operation exceeded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TimeoutKind {
     /// The general request limit, set by `PROFILARR_HTTP_TIMEOUT_SECS`.
     Request,
@@ -309,36 +309,39 @@ fn display_setup_incomplete(location: Option<&str>) -> String {
 /// use profilarr_core::ConfigError;
 ///
 /// let error = ConfigError::EmptyApiKey {
-///     source: "PROFILARR_API_KEY",
+///     layer: "PROFILARR_API_KEY",
 /// };
 /// assert_eq!(error.to_string(), "the API key from PROFILARR_API_KEY is empty");
 /// ```
-#[derive(Debug)]
+#[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum ConfigError {
     /// The configuration file sets both `api_key` and `api_key_file`.
+    #[error("set either api_key or api_key_file, not both")]
     ApiKeySourceConflict,
     /// The configuration file named by a path argument or `PROFILARR_CONFIG`
     /// does not exist.
+    #[error("config file {}{} does not exist", path.display(), display_named_by(*var))]
     FileNotFound {
         /// Missing configuration path.
         path: PathBuf,
-        /// Selection context, empty for a path the caller passed.
-        named_by: &'static str,
+        /// Environment variable that named the path, none for a path the
+        /// caller passed.
+        var: Option<&'static str>,
     },
     /// The configuration file is not valid TOML for the expected shape.
+    #[error("invalid config file {}: {}{message}", path.display(), display_position(*position))]
     Parse {
         /// Configuration path.
         path: PathBuf,
-        /// One-based line of the error, or zero when unknown.
-        line: usize,
-        /// One-based column of the error, or zero when unknown.
-        column: usize,
+        /// One-based line and column of the error, when the parser gives them.
+        position: Option<(usize, usize)>,
         /// Parser message with every quoted value masked; never the line text.
         message: String,
     },
     /// An environment variable is set to a value that does not have the
     /// expected form.
+    #[error("invalid {var}: expected {expected}")]
     InvalidEnv {
         /// Variable name.
         var: String,
@@ -346,6 +349,7 @@ pub enum ConfigError {
         expected: &'static str,
     },
     /// The secret file that supplies the API key cannot be read.
+    #[error("failed to read the API key file {} named by {var}", path.display())]
     SecretFile {
         /// Setting that named the file: `PROFILARR_API_KEY_FILE` or
         /// `api_key_file`.
@@ -356,6 +360,7 @@ pub enum ConfigError {
         source: std::io::Error,
     },
     /// The configuration file exists but cannot be read.
+    #[error("failed to read {}", path.display())]
     Read {
         /// File that could not be read.
         path: PathBuf,
@@ -363,90 +368,41 @@ pub enum ConfigError {
         source: std::io::Error,
     },
     /// The base URL cannot be parsed.
+    #[error("invalid base URL")]
     InvalidBaseUrl {
         /// URL parser failure.
         source: url::ParseError,
     },
     /// The base URL is not an `http` or `https` URL that can host API routes.
+    #[error("base URL must be an HTTP(S) URL that can host API routes")]
     BaseUrlNotHttp,
     /// The base URL carries a username or password.
+    #[error("base URL must not contain username or password userinfo")]
     BaseUrlHasUserInfo,
     /// The layer that supplies the API key holds an empty or whitespace-only
     /// value.
+    #[error("the API key from {layer} is empty")]
     EmptyApiKey {
         /// The layer: `--api-key`, `PROFILARR_API_KEY`,
         /// `PROFILARR_API_KEY_FILE`, `api_key` or `api_key_file`.
-        source: &'static str,
+        layer: &'static str,
     },
     /// An API key cannot be used as a header value.
+    #[error("{reason}")]
     InvalidApiKey {
         /// Header validation failure.
         reason: &'static str,
     },
 }
 
-impl fmt::Display for ConfigError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ApiKeySourceConflict => {
-                formatter.write_str("set either api_key or api_key_file, not both")
-            }
-            Self::FileNotFound { path, named_by } => write!(
-                formatter,
-                "config file {}{named_by} does not exist",
-                path.display()
-            ),
-            Self::Parse {
-                path,
-                line,
-                column,
-                message,
-            } => {
-                write!(formatter, "invalid config file {}: ", path.display())?;
-                if *line > 0 {
-                    write!(formatter, "line {line}, column {column}: ")?;
-                }
-                formatter.write_str(message)
-            }
-            Self::InvalidEnv { var, expected } => {
-                write!(formatter, "invalid {var}: expected {expected}")
-            }
-            Self::SecretFile { var, path, .. } => write!(
-                formatter,
-                "failed to read the API key file {} named by {var}",
-                path.display()
-            ),
-            Self::Read { path, .. } => write!(formatter, "failed to read {}", path.display()),
-            Self::InvalidBaseUrl { .. } => formatter.write_str("invalid base URL"),
-            Self::BaseUrlNotHttp => {
-                formatter.write_str("base URL must be an HTTP(S) URL that can host API routes")
-            }
-            Self::BaseUrlHasUserInfo => {
-                formatter.write_str("base URL must not contain username or password userinfo")
-            }
-            Self::EmptyApiKey { source } => {
-                write!(formatter, "the API key from {source} is empty")
-            }
-            Self::InvalidApiKey { reason } => formatter.write_str(reason),
-        }
-    }
+fn display_named_by(var: Option<&str>) -> String {
+    var.map_or_else(String::new, |var| format!(" set by {var}"))
 }
 
-impl StdError for ConfigError {
-    fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        match self {
-            Self::SecretFile { source, .. } | Self::Read { source, .. } => Some(source),
-            Self::InvalidBaseUrl { source } => Some(source),
-            Self::ApiKeySourceConflict
-            | Self::FileNotFound { .. }
-            | Self::Parse { .. }
-            | Self::InvalidEnv { .. }
-            | Self::BaseUrlNotHttp
-            | Self::BaseUrlHasUserInfo
-            | Self::EmptyApiKey { .. }
-            | Self::InvalidApiKey { .. } => None,
-        }
-    }
+fn display_position(position: Option<(usize, usize)>) -> String {
+    position.map_or_else(String::new, |(line, column)| {
+        format!("line {line}, column {column}: ")
+    })
 }
 
 /// Describes a configuration, transport, API, decoding, or job failure.
@@ -785,19 +741,17 @@ impl Error {
     /// assert!(error.public_message().contains("https://sso.example/login"));
     /// ```
     #[must_use]
-    pub fn public_message(&self) -> Cow<'_, str> {
+    pub fn public_message(&self) -> String {
         match self {
-            Self::Http(error) => {
-                Cow::Owned(format!("Profilarr request failed: {}", error.describe()))
-            }
-            Self::Api(error) => Cow::Owned(format!(
+            Self::Http(error) => format!("Profilarr request failed: {}", error.describe()),
+            Self::Api(error) => format!(
                 "Profilarr rejected the request (HTTP {}){}",
                 error.status,
                 explained(&error.message)
-            )),
-            Self::Deserialization { source, .. } => Cow::Owned(format!("{self}: {source}")),
+            ),
+            Self::Deserialization { source, .. } => format!("{self}: {source}"),
             Self::Config(error) => config_public_message(error),
-            Self::Io(error) => Cow::Owned(format!("I/O error: {}", error.kind())),
+            Self::Io(error) => format!("I/O error: {}", error.kind()),
             // These already show what Profilarr sent.
             Self::Redirected { .. }
             | Self::SetupIncomplete { .. }
@@ -812,19 +766,19 @@ impl Error {
             | Self::InvalidInput { .. }
             | Self::MissingApiKey
             | Self::JobCancelled { .. }
-            | Self::JobTimedOut { .. } => Cow::Owned(self.to_string()),
+            | Self::JobTimedOut { .. } => self.to_string(),
         }
     }
 }
 
 /// Adds the cause to a message that names only its subject; a file failure
 /// gives just its kind.
-fn config_public_message(error: &ConfigError) -> Cow<'_, str> {
+fn config_public_message(error: &ConfigError) -> String {
     match error {
         ConfigError::Read { source, .. } | ConfigError::SecretFile { source, .. } => {
-            Cow::Owned(format!("{error}: {}", source.kind()))
+            format!("{error}: {}", source.kind())
         }
-        ConfigError::InvalidBaseUrl { source } => Cow::Owned(format!("{error}: {source}")),
+        ConfigError::InvalidBaseUrl { source } => format!("{error}: {source}"),
         ConfigError::ApiKeySourceConflict
         | ConfigError::FileNotFound { .. }
         | ConfigError::Parse { .. }
@@ -832,7 +786,7 @@ fn config_public_message(error: &ConfigError) -> Cow<'_, str> {
         | ConfigError::BaseUrlNotHttp
         | ConfigError::BaseUrlHasUserInfo
         | ConfigError::EmptyApiKey { .. }
-        | ConfigError::InvalidApiKey { .. } => Cow::Owned(error.to_string()),
+        | ConfigError::InvalidApiKey { .. } => error.to_string(),
     }
 }
 
@@ -1105,7 +1059,7 @@ mod tests {
             "HTTP transport error: TLS handshake failed"
         );
         assert!(error.is_connect());
-        let message = Error::Http(error).public_message().into_owned();
+        let message = Error::Http(error).public_message();
         assert!(
             message.starts_with("Profilarr request failed: TLS handshake failed: "),
             "{message}"
@@ -1413,12 +1367,11 @@ mod tests {
             ConfigError::ApiKeySourceConflict,
             ConfigError::FileNotFound {
                 path: "/etc/profilarr.toml".into(),
-                named_by: " set by PROFILARR_CONFIG",
+                var: Some("PROFILARR_CONFIG"),
             },
             ConfigError::Parse {
                 path: "config.toml".into(),
-                line: 2,
-                column: 11,
+                position: Some((2, 11)),
                 message: "invalid type: integer `********`, expected a string".to_string(),
             },
             ConfigError::InvalidEnv {
@@ -1439,9 +1392,7 @@ mod tests {
             },
             ConfigError::BaseUrlNotHttp,
             ConfigError::BaseUrlHasUserInfo,
-            ConfigError::EmptyApiKey {
-                source: "--api-key",
-            },
+            ConfigError::EmptyApiKey { layer: "--api-key" },
             ConfigError::InvalidApiKey {
                 reason: "API key contains characters not allowed in an HTTP header",
             },
@@ -1512,8 +1463,7 @@ mod tests {
     fn parse_error_without_a_location_prints_the_message_alone() {
         let error = ConfigError::Parse {
             path: "config.toml".into(),
-            line: 0,
-            column: 0,
+            position: None,
             message: "unexpected end of input".to_string(),
         };
         assert_eq!(
@@ -1526,7 +1476,7 @@ mod tests {
     fn config_public_message_adds_the_file_failure_kind() {
         let messages: Vec<_> = every_config_error()
             .into_iter()
-            .map(|error| Error::Config(error).public_message().into_owned())
+            .map(|error| Error::Config(error).public_message())
             .collect();
         assert_eq!(
             messages[4],

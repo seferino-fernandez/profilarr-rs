@@ -92,21 +92,6 @@ positive_id!(
     "arr instance id"
 );
 
-positive_id!(
-    /// Identifies a custom format in Profilarr's database; always greater than zero.
-    ///
-    /// ```
-    /// use profilarr_core::{Error, models::CustomFormatId};
-    ///
-    /// let id: CustomFormatId = "12".parse()?;
-    /// assert_eq!(id, CustomFormatId::try_from(12)?);
-    /// assert!(matches!(CustomFormatId::try_from(-1), Err(Error::InvalidInput { field: "custom format id", .. })));
-    /// # Ok::<(), Error>(())
-    /// ```
-    CustomFormatId,
-    "custom format id"
-);
-
 /// Identifies a published announcement: one non-empty URL path segment.
 ///
 /// Profilarr uses immutable ULIDs. Any value that is empty, contains `/` or a
@@ -192,7 +177,7 @@ impl std::fmt::Display for AnnouncementId {
 mod tests {
     use serde_json::json;
 
-    use super::{AnnouncementId, ArrInstanceId, CustomFormatId};
+    use super::{AnnouncementId, ArrInstanceId, DatabaseId};
     use crate::Error;
 
     #[test]
@@ -206,21 +191,21 @@ mod tests {
                 })
             ));
             assert!(matches!(
-                value.to_string().parse::<CustomFormatId>(),
+                value.to_string().parse::<DatabaseId>(),
                 Err(Error::InvalidInput {
-                    field: "custom format id",
+                    field: "database id",
                     ..
                 })
             ));
             serde_json::from_value::<ArrInstanceId>(json!(value)).unwrap_err();
-            serde_json::from_value::<CustomFormatId>(json!(value)).unwrap_err();
+            serde_json::from_value::<DatabaseId>(json!(value)).unwrap_err();
         }
         let arr: ArrInstanceId = serde_json::from_value(json!(4)).unwrap();
         assert_eq!(arr.get(), 4);
         assert_eq!(arr.to_string(), "4");
         assert_eq!(serde_json::to_value(arr).unwrap(), json!(4));
-        let format: CustomFormatId = "12".parse().unwrap();
-        assert_eq!(format.get(), 12);
+        let database: DatabaseId = "12".parse().unwrap();
+        assert_eq!(database.get(), 12);
     }
 
     #[test]

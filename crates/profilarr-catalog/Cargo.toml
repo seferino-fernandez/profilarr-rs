@@ -17,7 +17,7 @@ all-features = true
 [features]
 # Each operation's CLI face: its command group, leaf name, shortcut and the
 # clap arguments of its parameters.
-cli = ["dep:clap", "dep:tempfile", "profilarr-core/clap"]
+cli = ["dep:clap", "dep:tempfile", "dep:tokio", "profilarr-core/clap"]
 # Each operation's MCP face: its tool name, title, description, the JSON
 # schema of its parameters and the compact views of its results.
 mcp = ["dep:jiff", "dep:schemars", "profilarr-core/schema"]
@@ -30,7 +30,7 @@ schemars = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 tempfile = { workspace = true, optional = true }
-tokio.workspace = true
+tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
 profilarr-core = { workspace = true, features = ["test-util"] }
