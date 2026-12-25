@@ -7,12 +7,11 @@
 
 use std::collections::BTreeSet;
 
-use profilarr_cli::command;
 use profilarr_core::Method;
 use profilarr_core::testing::{Canned, InMemory, StatusCode};
 use serde_json::{Value, json};
 
-use crate::common::{fixture, fixture_with, run, run_env};
+use crate::common::{cli_leaves, env, fixture, fixture_with, run, run_env};
 
 /// A database name that needs CSV quoting and table wrapping.
 const QUOTED_NAME: &str = "Data, \"quoted\"\nnext";
@@ -95,6 +94,9 @@ impl Case {
             assert_eq!(ran.err, note, "{}/{format}", self.name);
             let stdout = if scrub.is_empty() {
                 ran.out
+            } else if format == "json" {
+                // JSON escapes the backslashes of a Windows path.
+                ran.out.replace(&scrub.replace('\\', r"\\"), "")
             } else {
                 ran.out.replace(scrub, "")
             };
@@ -195,7 +197,7 @@ fn job_cases() -> Vec<Case> {
             "/api/v1/jobs/{id}",
             &fixture("get_job"),
         ),
-        Case::new("job_missing", ["jobs", "get"], &["45"]).answer(
+        Case::new("job_queued", ["jobs", "get"], &["45"]).answer(
             Method::GET,
             "/api/v1/jobs/{id}",
             &fixture("get_job.queued"),
@@ -285,23 +287,33 @@ fn announcement_cases() -> Vec<Case> {
 /// Every list command with an empty upstream answer.
 fn empty_cases() -> Vec<Case> {
     [
-        ("arr-instances", "/api/v1/arr", "list_arr_instances"),
-        ("databases", "/api/v1/databases", "list_databases"),
-        ("backups", "/api/v1/backups", "list_backups"),
         (
+            "arr-instances_empty",
+            "arr-instances",
+            "/api/v1/arr",
+            "list_arr_instances",
+        ),
+        (
+            "databases_empty",
+            "databases",
+            "/api/v1/databases",
+            "list_databases",
+        ),
+        (
+            "backups_empty",
+            "backups",
+            "/api/v1/backups",
+            "list_backups",
+        ),
+        (
+            "announcements_empty",
             "announcements",
             "/api/v1/announcements",
             "list_announcements",
         ),
     ]
     .into_iter()
-    .map(|(group, route, operation)| {
-        let name: &'static str = match group {
-            "arr-instances" => "arr-instances_empty",
-            "databases" => "databases_empty",
-            "backups" => "backups_empty",
-            _ => "announcements_empty",
-        };
+    .map(|(name, group, route, operation)| {
         Case::new(name, [group, "list"], &[]).answer(
             Method::GET,
             route,
@@ -309,19 +321,6 @@ fn empty_cases() -> Vec<Case> {
         )
     })
     .collect()
-}
-
-/// Every `group leaf` path below a top-level group.
-fn cli_leaves() -> BTreeSet<String> {
-    command()
-        .get_subcommands()
-        .flat_map(|group| {
-            group
-                .get_subcommands()
-                .map(|leaf| format!("{} {}", group.get_name(), leaf.get_name()))
-                .collect::<Vec<_>>()
-        })
-        .collect()
 }
 
 #[test]
@@ -399,7 +398,7 @@ fn every_leaf_help_renders() {
     for leaf in cli_leaves() {
         let mut args: Vec<&str> = leaf.split(' ').collect();
         args.push("--help");
-        let ran = run_env(&args, &crate::common::env());
+        let ran = run_env(&args, &env());
         ran.assert_code(0);
         assert_eq!(ran.err, "", "{leaf}");
         insta::assert_snapshot!(

@@ -20,7 +20,7 @@ catalogue, as noun-verb groups:
 | --- | --- |
 | `system health` (shortcut `health`) | Show public server health |
 | `system status` (shortcut `status`) | Show aggregate status, including active and queued jobs |
-| `system openapi` | Print the complete served OpenAPI document |
+| `system openapi` | List the operations of the served OpenAPI document; `--output json` prints the document |
 | `arr-instances list` | List connected Radarr and Sonarr instances |
 | `databases list`, `databases get` | Inspect linked configuration databases |
 | `databases create`, `databases update` | Link or partially update a configuration database |
@@ -41,7 +41,7 @@ command: the name is kept for the client's own local configuration.
 
 ```shell
 profilarr status
-profilarr system openapi
+profilarr -o json system openapi
 profilarr databases list
 profilarr databases sync 7 --wait
 profilarr jobs get 42
@@ -54,7 +54,10 @@ profilarr --output csv arr-instances list
 ```
 
 Downloads are written to a temporary file beside the destination and persisted
-only after the transfer succeeds. Existing destinations require `--force`.
+only after the transfer succeeds; Ctrl-C removes the temporary file and exits
+130. `--dest` names a file, or a directory to save into under the backup's own
+name. Replacing an existing file requires `--force`, which replaces a symbolic
+link rather than the file it points to. On Unix a saved archive has mode 0600.
 
 Profilarr refuses an upload with a 403 when its `ORIGIN` setting names another
 address than the base URL you use, so behind a reverse proxy set the base URL to
@@ -78,29 +81,39 @@ Every command supports `--output table|json|csv`; `completions` and `man`
 ignore it. Single resources print as key/value cards in table format, writes
 print a receipt such as
 `{"operation": "sync", "jobIds": [44], "count": 1, "queued": true}`, and
-`system openapi` lists its operations in table and CSV. Logs go to stderr so JSON and
-CSV stdout remain safe to pipe. The exit codes are 0 success, 1 runtime
-failure, 2 usage error, 3 `health` reporting `unhealthy`, and 4 work still
-queued.
+`system openapi` lists its operations in table and CSV. Tables and cards leave
+out escape sequences and invisible control characters the data holds; JSON and
+CSV carry it exactly. Logs go to
+stderr so JSON and CSV stdout remain safe to pipe. The exit codes are 0 success,
+1 runtime failure, 2 usage error, 3 `health` reporting `unhealthy`, 4 work
+still queued, including a `--wait` that timed out or could not read the job, and
+130 a `backups download` or a `--wait` stopped by Ctrl-C. The latter does not stop
+the job, and the receipt and stderr still name it.
+
+Help, logs, tables and `error:` messages are coloured on a terminal unless
+`NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` is set; `CLICOLOR_FORCE=1` colours them
+everywhere. `profilarr:` messages are never coloured.
 
 Configuration defaults to `~/.config/profilarr/config.toml`; override it with
 `--config` or `PROFILARR_CONFIG`. Credentials resolve from CLI flags,
 `PROFILARR_*` environment variables, `PROFILARR_*_FILE` secret files, config,
 then defaults. Prefer environment or config credentials over `--api-key` to
-avoid process-list exposure.
+avoid process-list exposure; `databases create --pat` and
+`databases update --pat` show their token there too.
 
-HTTP timeouts come from config or the environment; there are no CLI flags for
+HTTP timeouts come from the environment or config; there are no CLI flags for
 them (`--timeout` bounds job waiting):
 
-| Timeout | `[http]` key | Environment variable | Default |
-| --- | --- | --- | --- |
-| Request: each whole request, including the response body | `timeout_secs` | `PROFILARR_HTTP_TIMEOUT_SECS` | 30 s |
-| Transfer: replaces the request timeout for backup download, backup upload, and database creation only | `transfer_timeout_secs` | `PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS` | 300 s |
+- `PROFILARR_HTTP_TIMEOUT_SECS`, or `timeout_secs` under `[http]`, limits each
+  whole request, response body included; 30 s by default.
+- `PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS`, or `transfer_timeout_secs`, limits
+  backup download, backup upload and database creation instead; 300 s by default.
 
-Establishing a connection is limited to a fixed 10 s. A timeout error names
-the setting to raise. If `databases create` times out,
-Profilarr may still have created the database; check with
-`profilarr databases list` before retrying.
+Each takes a whole number of seconds, at least 1; connecting always gets at most
+10 s. A timeout error names the setting to raise. When `databases create`,
+`databases sync`, `backups create` or `backups upload` times out, or a proxy
+answers 502 or 504 for it, Profilarr may still have done the work; the error
+names the command that tells.
 
 The binary supports bash, elvish, fish, nushell, PowerShell, and zsh completion
 scripts plus generated man pages:

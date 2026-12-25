@@ -23,6 +23,9 @@ pub(crate) enum CliError {
     /// Work was handed to Profilarr and has not finished. Exits 4.
     #[error("{0}")]
     Queued(Report),
+    /// Ctrl-C stopped the run. Exits 130, as a shell reports it.
+    #[error("{0}")]
+    Interrupted(Report),
 }
 
 impl CliError {
@@ -48,6 +51,17 @@ impl CliError {
         )))
     }
 
+    /// The run queued job `job_id` and stopped waiting for it because of
+    /// `error`, so whether the job finished is not known.
+    pub(crate) fn job_unsettled(job_id: impl fmt::Display, error: &Error) -> Self {
+        Self::Queued(Report::from(error)).note(may_still_run(job_id))
+    }
+
+    /// Ctrl-C ended the wait for job `job_id`, which the run had queued.
+    pub(crate) fn wait_interrupted(job_id: impl fmt::Display) -> Self {
+        Self::Interrupted(Report::new("interrupted")).note(may_still_run(job_id))
+    }
+
     /// Adds `line` below the text unless a line above already contains it.
     #[must_use]
     pub(crate) fn note(mut self, line: impl Into<String>) -> Self {
@@ -62,6 +76,7 @@ impl CliError {
             Self::Runtime(_) => ExitCode::FAILURE,
             Self::CheckFailed(_) => ExitCode::from(3),
             Self::Queued(_) => ExitCode::from(4),
+            Self::Interrupted(_) => ExitCode::from(130),
         }
     }
 
@@ -70,9 +85,14 @@ impl CliError {
             Self::Usage(report)
             | Self::Runtime(report)
             | Self::CheckFailed(report)
-            | Self::Queued(report) => report,
+            | Self::Queued(report)
+            | Self::Interrupted(report) => report,
         }
     }
+}
+
+fn may_still_run(job_id: impl fmt::Display) -> String {
+    format!("job {job_id} may still be running; follow it with `profilarr jobs wait {job_id}`")
 }
 
 /// The text of a failure: a headline, then each further cause on its own
@@ -120,12 +140,31 @@ fn one_line(text: &str) -> String {
         .to_owned()
 }
 
+/// A configuration or local I/O failure lists each cause below its headline;
+/// the public message of any other error already names its cause.
+impl From<&Error> for Report {
+    fn from(error: &Error) -> Self {
+        if !matches!(error, Error::Config(_) | Error::Io(_)) {
+            return Self::new(error.public_message());
+        }
+        let mut report = Self::new(error.to_string());
+        let mut cause = error.source();
+        while let Some(current) = cause {
+            report.push(&current.to_string());
+            cause = current.source();
+        }
+        report
+    }
+}
+
 impl From<Error> for CliError {
     fn from(error: Error) -> Self {
-        let mut report = Report::new(error.public_message());
-        for cause in local_causes(&error) {
-            report.push(&cause);
+        if let Error::Io(cause) = &error
+            && cause.kind() == io::ErrorKind::Interrupted
+        {
+            return Self::Interrupted(Report::new(cause.to_string()));
         }
+        let mut report = Report::from(&error);
         if let Error::JobTimedOut { job_id, .. } = &error {
             report.push(&format!("check it with `profilarr jobs get {job_id}`"));
             return Self::Queued(report);
@@ -136,22 +175,6 @@ impl From<Error> for CliError {
             Self::Runtime(report)
         }
     }
-}
-
-/// The text of each cause below a configuration or local I/O failure.
-///
-/// The headline of any other error already names its cause.
-fn local_causes(error: &Error) -> Vec<String> {
-    let mut causes = Vec::new();
-    if !matches!(error, Error::Config(_) | Error::Io(_)) {
-        return causes;
-    }
-    let mut cause = error.source();
-    while let Some(current) = cause {
-        causes.push(current.to_string());
-        cause = current.source();
-    }
-    causes
 }
 
 impl From<io::Error> for CliError {
@@ -168,6 +191,7 @@ impl From<serde_json::Error> for CliError {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::process::ExitCode;
     use std::time::Duration;
 
@@ -193,26 +217,31 @@ mod tests {
     }
 
     #[test]
-    fn invalid_input_is_a_usage_error_and_a_job_timeout_is_queued() {
+    fn invalid_input_is_a_usage_error() {
         let input = CliError::from(Error::InvalidInput {
             field: "update",
             message: "at least one field must be provided".to_owned(),
         });
-        assert!(matches!(input, CliError::Usage(_)));
+        assert_matches!(input, CliError::Usage(_));
+    }
+
+    #[test]
+    fn a_rejected_key_is_a_runtime_error() {
+        assert_matches!(CliError::from(Error::ApiKeyExpired), CliError::Runtime(_));
+    }
+
+    #[test]
+    fn a_job_timeout_is_queued_work_and_says_how_to_check_it() {
         let job_id = JobId::try_from(9).unwrap();
         let timeout = CliError::from(Error::JobTimedOut {
             job_id,
             timeout: Duration::from_secs(2),
         });
-        assert!(matches!(timeout, CliError::Queued(_)));
+        assert_matches!(timeout, CliError::Queued(_));
         assert_eq!(
             text(&timeout),
             "timed out waiting 2s for job 9\n  check it with `profilarr jobs get 9`"
         );
-        assert!(matches!(
-            CliError::from(Error::ApiKeyExpired),
-            CliError::Runtime(_)
-        ));
     }
 
     #[test]
@@ -230,10 +259,13 @@ mod tests {
             path: "/c.toml".into(),
             source,
         }));
-        assert_eq!(
-            text(&error),
-            "failed to read /c.toml: entity not found\n  gone away"
-        );
+        assert_eq!(text(&error), "failed to read /c.toml\n  gone away");
+    }
+
+    #[test]
+    fn a_local_file_failure_is_printed_below_its_kind() {
+        let error = CliError::from(Error::Io(std::io::Error::other("disk gone")));
+        assert_eq!(text(&error), "I/O error\n  disk gone");
     }
 
     #[test]

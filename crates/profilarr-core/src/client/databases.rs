@@ -68,12 +68,13 @@ impl<'a> Databases<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::Error::InvalidInput`] before sending a request when an
-    /// explicit conflict strategy accompanies a personal access token without
-    /// local operations enabled. Otherwise returns the [shared request
-    /// errors](crate::Error#shared-request-errors), except that the request
-    /// runs under the transfer timeout: [`crate::Error::Timeout`] carries
-    /// [`crate::TimeoutKind::Transfer`] when the clone exceeds
+    /// Returns [`crate::Error::InvalidInput`] before sending a request when the
+    /// personal access token is blank, the synchronization interval is
+    /// negative, or an explicit conflict strategy accompanies a personal access
+    /// token without local operations enabled. Otherwise returns the [shared
+    /// request errors](crate::Error#shared-request-errors), except that the
+    /// request runs under the transfer timeout: [`crate::Error::Timeout`]
+    /// carries [`crate::TimeoutKind::Transfer`] when the clone exceeds
     /// `transfer_timeout`. If the response is lost, times out, or cannot be
     /// decoded, the database may already be linked; list databases before
     /// retrying.
@@ -98,9 +99,10 @@ impl<'a> Databases<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::Error::InvalidInput`] when the input is empty, before
-    /// sending a request. Otherwise returns the
-    /// [shared request errors](crate::Error#shared-request-errors). If the response is lost or
+    /// Returns [`crate::Error::InvalidInput`] before sending a request when the
+    /// input is empty, the personal access token is blank, or the
+    /// synchronization interval is negative. Otherwise returns the [shared
+    /// request errors](crate::Error#shared-request-errors). If the response is lost or
     /// cannot be decoded, the database may already be updated; fetch it before
     /// retrying.
     ///

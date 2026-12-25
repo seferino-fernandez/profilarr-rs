@@ -34,23 +34,33 @@ pub enum ConfirmDestructive {
     Off,
 }
 
+/// Every spelling of a [`ConfirmDestructive`], as an error names them.
+const CONFIRM_MODES: &str = "one of auto, require, off";
+
+/// The error of parsing a [`ConfirmDestructive`] from any other text. It does
+/// not repeat the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("expected {CONFIRM_MODES}")]
+pub struct ParseConfirmDestructiveError;
+
 impl FromStr for ConfirmDestructive {
-    type Err = ();
+    type Err = ParseConfirmDestructiveError;
 
     /// Parses `auto`, `require` or `off`, in any case.
-    fn from_str(value: &str) -> Result<Self, ()> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.to_ascii_lowercase().as_str() {
             "auto" => Ok(Self::Auto),
             "require" => Ok(Self::Require),
             "off" => Ok(Self::Off),
-            _ => Err(()),
+            _ => Err(ParseConfirmDestructiveError),
         }
     }
 }
 
-/// MCP-server-specific settings.
+/// MCP-server-specific settings: the `[mcp]` table, in which an unknown key
+/// is an error.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct McpConfig {
     /// Maximum size in bytes of a whole serialized tool result. A larger
     /// successful result becomes a `response_too_large` tool error.
@@ -136,11 +146,7 @@ fn apply_mcp_env(mcp: &mut McpConfig, env: &impl Env) -> profilarr_core::Result<
         // `usize::MAX` is effectively unbounded.
         mcp.max_response_bytes = usize::try_from(val).unwrap_or(usize::MAX);
     }
-    if let Some(val) = env_parse(
-        env,
-        ENV_MCP_CONFIRM_DESTRUCTIVE,
-        "one of auto, require, off",
-    )? {
+    if let Some(val) = env_parse(env, ENV_MCP_CONFIRM_DESTRUCTIVE, CONFIRM_MODES)? {
         mcp.confirm_destructive = val;
     }
     if let Some(val) = env_parse_bool(env, ENV_MCP_READ_ONLY)? {
@@ -195,6 +201,20 @@ mod tests {
             rendered.ends_with(r#"invalid type: string "********", expected usize"#),
             "{rendered}"
         );
+    }
+
+    #[test]
+    fn an_unknown_mcp_key_is_named_with_its_place() {
+        for key in ["readonly", "confirm"] {
+            let (_directory, env) = env_with_toml(&format!("[mcp]\n{key} = true\n"));
+            let message = ServerConfig::load_with_env(ServerOverrides::default(), &env)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                message.contains(&format!("line 2, column 1: unknown field `{key}`")),
+                "{message}"
+            );
+        }
     }
 
     #[test]
@@ -347,6 +367,12 @@ confirm_destructive = "require"
     }
 
     #[test]
+    fn an_unknown_confirm_destructive_mode_is_refused_with_the_known_ones() {
+        let error = "sometimes".parse::<ConfirmDestructive>().unwrap_err();
+        assert_eq!(error.to_string(), "expected one of auto, require, off");
+    }
+
+    #[test]
     fn invalid_confirm_destructive_env_names_the_modes_but_not_the_value() {
         let (_directory, env) = isolated_env();
         let env = env.with(ENV_MCP_CONFIRM_DESTRUCTIVE, "true");
@@ -359,8 +385,14 @@ confirm_destructive = "require"
 
     #[test]
     fn an_unknown_confirm_destructive_mode_in_toml_fails() {
-        let (_directory, env) = env_with_toml("[mcp]\nconfirm_destructive = true\n");
-        ServerConfig::load_with_env(ServerOverrides::default(), &env).unwrap_err();
+        let (_directory, env) = env_with_toml("[mcp]\nconfirm_destructive = \"sometimes\"\n");
+        let message = ServerConfig::load_with_env(ServerOverrides::default(), &env)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            message.contains("line 2, column 23: unknown variant"),
+            "{message}"
+        );
     }
 
     /// Writes `toml` as the config file and returns an env pointing at it,

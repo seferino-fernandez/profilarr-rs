@@ -1,7 +1,8 @@
 //! Serves the MCP server over stdio.
 
+use anyhow::Context as _;
 use rmcp::ServiceExt;
-use rmcp::service::ServerInitializeError;
+use rmcp::service::{QuitReason, ServerInitializeError};
 
 use crate::tools::AppTools;
 
@@ -15,6 +16,9 @@ pub(crate) async fn serve(tools: AppTools) -> anyhow::Result<()> {
         }
         Err(error) => return Err(error.into()),
     };
-    service.waiting().await?;
+    // Any other reason is the client leaving, which is how a session ends.
+    if let QuitReason::JoinError(error) = service.waiting().await? {
+        return Err(error).context("the server stopped unexpectedly");
+    }
     Ok(())
 }

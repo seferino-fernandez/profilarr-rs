@@ -95,13 +95,13 @@ impl Operation for Openapi {
         name: "get_openapi",
         title: "Get OpenAPI document",
         about: "Print Profilarr's served OpenAPI document.",
-        long_about: "Print Profilarr's served OpenAPI document. The MCP tool returns a summary of it instead of the whole document.",
+        long_about: "Print Profilarr's served OpenAPI document: whole with `--output json`, as a list of its operations in the other formats. The MCP tool returns a summary of it instead of the whole document.",
         policy: READ,
         view: View::Document,
         cli: ("system", "openapi"),
         mcp: (
             "profilarr_get_openapi_summary",
-            "Summarize Profilarr's served OpenAPI document; CLI users can run `profilarr system openapi` for the full document",
+            "Summarize Profilarr's served OpenAPI document; CLI users can run `profilarr --output json system openapi` for the full document",
             title: "Get OpenAPI summary",
         ),
     };

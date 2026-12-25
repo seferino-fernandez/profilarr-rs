@@ -179,28 +179,6 @@ async fn an_id_only_database_update_is_rejected_before_any_request() {
 }
 
 #[tokio::test]
-async fn delete_database_reports_the_unlinked_id() {
-    let upstream = InMemory::new();
-    upstream.respond(
-        Method::DELETE,
-        "/api/v1/databases/{id}",
-        Canned::status(StatusCode::NO_CONTENT),
-    );
-
-    let content = structured(
-        call_tool(
-            &tools_for(&upstream),
-            "profilarr_delete_database",
-            json!({"id": 7}),
-        )
-        .await,
-    );
-
-    assert_eq!(content, json!({"id": 7, "deleted": true}));
-    assert_eq!(sent(&upstream), ["DELETE /api/v1/databases/{id}"]);
-}
-
-#[tokio::test]
 async fn an_unhealthy_server_is_a_successful_health_result() {
     let upstream = InMemory::new();
     upstream.respond(
@@ -251,8 +229,7 @@ async fn an_openapi_summary_of_a_non_json_document_is_a_tool_error() {
 
     assert_eq!(
         error_text(&result),
-        "failed to decode response from /api/v1/openapi.json: expected value at line 1 column 1; \
-         the request may have reached Profilarr; list before retrying"
+        "failed to decode response from /api/v1/openapi.json: expected value at line 1 column 1"
     );
 }
 

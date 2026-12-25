@@ -43,11 +43,11 @@ pub(crate) struct Connection {
 impl Connection {
     /// Loads configuration with the CLI flags as its top layer, reading
     /// environment variables from `env`.
-    pub(crate) fn config(&self, env: &impl Env) -> profilarr_core::Result<Config> {
+    pub(crate) fn config(self, env: &impl Env) -> profilarr_core::Result<Config> {
         let overrides = ConfigOverrides {
-            config_path: self.config.clone(),
-            base_url: self.base_url.clone(),
-            api_key: self.api_key.clone().map(SecretString::from),
+            config_path: self.config,
+            base_url: self.base_url,
+            api_key: self.api_key.map(SecretString::from),
         };
         Config::load_with_env(overrides, env)
     }

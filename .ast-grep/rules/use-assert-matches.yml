@@ -1,0 +1,13 @@
+id: use-assert-matches
+language: Rust
+severity: error
+message: Use std::assert_matches, which prints the value that did not match.
+rule:
+  kind: macro_invocation
+  all:
+    - has:
+        field: macro
+        regex: '(^|::)(debug_)?assert$'
+    - has:
+        kind: token_tree
+        regex: '^\(\s*matches!'

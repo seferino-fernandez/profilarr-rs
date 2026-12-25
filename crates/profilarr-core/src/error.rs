@@ -1,6 +1,5 @@
 //! Defines failures returned by Profilarr configuration and API operations.
 
-use std::borrow::Cow;
 use std::error::Error as StdError;
 use std::fmt;
 use std::path::PathBuf;
@@ -22,6 +21,7 @@ const REDIRECT_HINT: &str =
 
 /// Identifies which total-timeout limit an HTTP operation exceeded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TimeoutKind {
     /// The general request limit, set by `PROFILARR_HTTP_TIMEOUT_SECS`.
     Request,
@@ -100,10 +100,12 @@ impl HttpCause {
 
     /// Walks the source chain of a connect failure.
     ///
-    /// The DNS failure is recognised by its message because the resolver's
-    /// error type is private to the HTTP stack. A TLS failure arrives as an
-    /// `InvalidData` I/O error that the HTTP stack wraps in a second I/O error.
+    /// A TLS failure arrives as an `InvalidData` I/O error that the HTTP stack
+    /// wraps in a second I/O error.
     fn connect_cause(error: &reqwest::Error) -> Self {
+        if error.is_dns() {
+            return Self::Dns;
+        }
         let mut cause = error.source();
         while let Some(current) = cause {
             if let Some(io) = current.downcast_ref::<std::io::Error>() {
@@ -117,9 +119,6 @@ impl HttpCause {
                 if wrapped_kind == Some(std::io::ErrorKind::InvalidData) {
                     return Self::Tls;
                 }
-            }
-            if current.to_string() == "dns error" {
-                return Self::Dns;
             }
             cause = current.source();
         }
@@ -176,6 +175,30 @@ impl HttpError {
 
     const fn outcome_unknown(&self) -> bool {
         !self.cause.is_connect() && !matches!(self.cause, HttpCause::Builder)
+    }
+
+    /// Names the failure and, unless that already says everything, what the
+    /// HTTP stack gives as its innermost cause.
+    fn describe(&self) -> String {
+        let kind = self.cause.describe();
+        match self.cause {
+            HttpCause::Refused
+            | HttpCause::Dns
+            | HttpCause::ConnectTimeout
+            | HttpCause::Builder => kind.to_string(),
+            HttpCause::Tls | HttpCause::Connect | HttpCause::Body => {
+                format!("{kind}: {}", self.root_cause())
+            }
+            HttpCause::Other => self.root_cause(),
+        }
+    }
+
+    fn root_cause(&self) -> String {
+        let mut cause: &dyn StdError = &self.inner;
+        while let Some(deeper) = cause.source() {
+            cause = deeper;
+        }
+        cause.to_string()
     }
 }
 
@@ -286,36 +309,39 @@ fn display_setup_incomplete(location: Option<&str>) -> String {
 /// use profilarr_core::ConfigError;
 ///
 /// let error = ConfigError::EmptyApiKey {
-///     source: "PROFILARR_API_KEY",
+///     layer: "PROFILARR_API_KEY",
 /// };
 /// assert_eq!(error.to_string(), "the API key from PROFILARR_API_KEY is empty");
 /// ```
-#[derive(Debug)]
+#[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum ConfigError {
     /// The configuration file sets both `api_key` and `api_key_file`.
+    #[error("set either api_key or api_key_file, not both")]
     ApiKeySourceConflict,
     /// The configuration file named by a path argument or `PROFILARR_CONFIG`
     /// does not exist.
+    #[error("config file {}{} does not exist", path.display(), display_named_by(*var))]
     FileNotFound {
         /// Missing configuration path.
         path: PathBuf,
-        /// Selection context, empty for a path the caller passed.
-        named_by: &'static str,
+        /// Environment variable that named the path, none for a path the
+        /// caller passed.
+        var: Option<&'static str>,
     },
     /// The configuration file is not valid TOML for the expected shape.
+    #[error("invalid config file {}: {}{message}", path.display(), display_position(*position))]
     Parse {
         /// Configuration path.
         path: PathBuf,
-        /// One-based line of the error, or zero when unknown.
-        line: usize,
-        /// One-based column of the error, or zero when unknown.
-        column: usize,
+        /// One-based line and column of the error, when the parser gives them.
+        position: Option<(usize, usize)>,
         /// Parser message with every quoted value masked; never the line text.
         message: String,
     },
     /// An environment variable is set to a value that does not have the
     /// expected form.
+    #[error("invalid {var}: expected {expected}")]
     InvalidEnv {
         /// Variable name.
         var: String,
@@ -323,6 +349,7 @@ pub enum ConfigError {
         expected: &'static str,
     },
     /// The secret file that supplies the API key cannot be read.
+    #[error("failed to read the API key file {} named by {var}", path.display())]
     SecretFile {
         /// Setting that named the file: `PROFILARR_API_KEY_FILE` or
         /// `api_key_file`.
@@ -333,6 +360,7 @@ pub enum ConfigError {
         source: std::io::Error,
     },
     /// The configuration file exists but cannot be read.
+    #[error("failed to read {}", path.display())]
     Read {
         /// File that could not be read.
         path: PathBuf,
@@ -340,90 +368,41 @@ pub enum ConfigError {
         source: std::io::Error,
     },
     /// The base URL cannot be parsed.
+    #[error("invalid base URL")]
     InvalidBaseUrl {
         /// URL parser failure.
         source: url::ParseError,
     },
     /// The base URL is not an `http` or `https` URL that can host API routes.
+    #[error("base URL must be an HTTP(S) URL that can host API routes")]
     BaseUrlNotHttp,
     /// The base URL carries a username or password.
+    #[error("base URL must not contain username or password userinfo")]
     BaseUrlHasUserInfo,
     /// The layer that supplies the API key holds an empty or whitespace-only
     /// value.
+    #[error("the API key from {layer} is empty")]
     EmptyApiKey {
         /// The layer: `--api-key`, `PROFILARR_API_KEY`,
         /// `PROFILARR_API_KEY_FILE`, `api_key` or `api_key_file`.
-        source: &'static str,
+        layer: &'static str,
     },
     /// An API key cannot be used as a header value.
+    #[error("{reason}")]
     InvalidApiKey {
         /// Header validation failure.
         reason: &'static str,
     },
 }
 
-impl fmt::Display for ConfigError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ApiKeySourceConflict => {
-                formatter.write_str("set either api_key or api_key_file, not both")
-            }
-            Self::FileNotFound { path, named_by } => write!(
-                formatter,
-                "config file {}{named_by} does not exist",
-                path.display()
-            ),
-            Self::Parse {
-                path,
-                line,
-                column,
-                message,
-            } => {
-                write!(formatter, "invalid config file {}: ", path.display())?;
-                if *line > 0 {
-                    write!(formatter, "line {line}, column {column}: ")?;
-                }
-                formatter.write_str(message)
-            }
-            Self::InvalidEnv { var, expected } => {
-                write!(formatter, "invalid {var}: expected {expected}")
-            }
-            Self::SecretFile { var, path, .. } => write!(
-                formatter,
-                "failed to read the API key file {} named by {var}",
-                path.display()
-            ),
-            Self::Read { path, .. } => write!(formatter, "failed to read {}", path.display()),
-            Self::InvalidBaseUrl { .. } => formatter.write_str("invalid base URL"),
-            Self::BaseUrlNotHttp => {
-                formatter.write_str("base URL must be an HTTP(S) URL that can host API routes")
-            }
-            Self::BaseUrlHasUserInfo => {
-                formatter.write_str("base URL must not contain username or password userinfo")
-            }
-            Self::EmptyApiKey { source } => {
-                write!(formatter, "the API key from {source} is empty")
-            }
-            Self::InvalidApiKey { reason } => formatter.write_str(reason),
-        }
-    }
+fn display_named_by(var: Option<&str>) -> String {
+    var.map_or_else(String::new, |var| format!(" set by {var}"))
 }
 
-impl StdError for ConfigError {
-    fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        match self {
-            Self::SecretFile { source, .. } | Self::Read { source, .. } => Some(source),
-            Self::InvalidBaseUrl { source } => Some(source),
-            Self::ApiKeySourceConflict
-            | Self::FileNotFound { .. }
-            | Self::Parse { .. }
-            | Self::InvalidEnv { .. }
-            | Self::BaseUrlNotHttp
-            | Self::BaseUrlHasUserInfo
-            | Self::EmptyApiKey { .. }
-            | Self::InvalidApiKey { .. } => None,
-        }
-    }
+fn display_position(position: Option<(usize, usize)>) -> String {
+    position.map_or_else(String::new, |(line, column)| {
+        format!("line {line}, column {column}: ")
+    })
 }
 
 /// Describes a configuration, transport, API, decoding, or job failure.
@@ -622,7 +601,8 @@ pub enum Error {
     #[error("I/O error")]
     Io(#[source] std::io::Error),
 
-    /// Reports that no API key was available when constructing a client.
+    /// Reports that an operation needs an API key and its client was built
+    /// without one.
     #[error(
         "no API key configured; set PROFILARR_API_KEY, PROFILARR_API_KEY_FILE, \
          --api-key, or api_key in config.toml"
@@ -663,9 +643,12 @@ const _: () = {
 impl Error {
     /// Returns true when the request may have reached Profilarr without a usable answer.
     ///
-    /// - Timeouts occur after connecting and leave the outcome unknown.
+    /// - A timeout can expire at any point of the request, so it leaves the
+    ///   outcome unknown.
     /// - HTTP failures leave it unknown unless they are connect or builder failures.
     /// - Deserialization failures mean a successful response could not be decoded.
+    /// - HTTP 502 and 504 come from a gateway that got no usable answer from
+    ///   Profilarr, which may still have handled the request.
     /// - All other errors describe definite answers or failures outside an in-flight request.
     ///
     /// # Examples
@@ -682,13 +665,13 @@ impl Error {
         match self {
             Self::Timeout { .. } | Self::Deserialization { .. } => true,
             Self::Http(error) => error.outcome_unknown(),
+            Self::Api(error) => matches!(error.status, 502 | 504),
             Self::Redirected { .. }
             | Self::SetupIncomplete { .. }
             | Self::Authentication { .. }
             | Self::ApiKeyExpired
             | Self::Forbidden { .. }
             | Self::NotFound { .. }
-            | Self::Api(_)
             | Self::RateLimited { .. }
             | Self::InvalidInput { .. }
             | Self::Config(_)
@@ -744,7 +727,7 @@ impl Error {
     /// or the value that could not be decoded. That text can span lines.
     ///
     /// A transport failure is named by its kind, such as `connection refused`,
-    /// without the request URL.
+    /// or by what the HTTP stack reports, without the request URL.
     ///
     /// # Examples
     ///
@@ -758,20 +741,17 @@ impl Error {
     /// assert!(error.public_message().contains("https://sso.example/login"));
     /// ```
     #[must_use]
-    pub fn public_message(&self) -> Cow<'_, str> {
+    pub fn public_message(&self) -> String {
         match self {
-            Self::Http(error) => Cow::Owned(format!(
-                "Profilarr request failed: {}",
-                error.cause.describe()
-            )),
-            Self::Api(error) => Cow::Owned(format!(
+            Self::Http(error) => format!("Profilarr request failed: {}", error.describe()),
+            Self::Api(error) => format!(
                 "Profilarr rejected the request (HTTP {}){}",
                 error.status,
                 explained(&error.message)
-            )),
-            Self::Deserialization { source, .. } => Cow::Owned(format!("{self}: {source}")),
+            ),
+            Self::Deserialization { source, .. } => format!("{self}: {source}"),
             Self::Config(error) => config_public_message(error),
-            Self::Io(error) => Cow::Owned(format!("I/O error: {}", error.kind())),
+            Self::Io(error) => format!("I/O error: {}", error.kind()),
             // These already show what Profilarr sent.
             Self::Redirected { .. }
             | Self::SetupIncomplete { .. }
@@ -786,26 +766,27 @@ impl Error {
             | Self::InvalidInput { .. }
             | Self::MissingApiKey
             | Self::JobCancelled { .. }
-            | Self::JobTimedOut { .. } => Cow::Owned(self.to_string()),
+            | Self::JobTimedOut { .. } => self.to_string(),
         }
     }
 }
 
-/// Adds the kind of a file failure to its message, which names only the path.
-fn config_public_message(error: &ConfigError) -> Cow<'_, str> {
+/// Adds the cause to a message that names only its subject; a file failure
+/// gives just its kind.
+fn config_public_message(error: &ConfigError) -> String {
     match error {
         ConfigError::Read { source, .. } | ConfigError::SecretFile { source, .. } => {
-            Cow::Owned(format!("{error}: {}", source.kind()))
+            format!("{error}: {}", source.kind())
         }
+        ConfigError::InvalidBaseUrl { source } => format!("{error}: {source}"),
         ConfigError::ApiKeySourceConflict
         | ConfigError::FileNotFound { .. }
         | ConfigError::Parse { .. }
         | ConfigError::InvalidEnv { .. }
-        | ConfigError::InvalidBaseUrl { .. }
         | ConfigError::BaseUrlNotHttp
         | ConfigError::BaseUrlHasUserInfo
         | ConfigError::EmptyApiKey { .. }
-        | ConfigError::InvalidApiKey { .. } => Cow::Owned(error.to_string()),
+        | ConfigError::InvalidApiKey { .. } => error.to_string(),
     }
 }
 
@@ -813,7 +794,11 @@ fn config_public_message(error: &ConfigError) -> Cow<'_, str> {
 mod tests {
     use std::collections::BTreeSet;
     use std::error::Error as _;
+    use std::net::SocketAddr;
     use std::time::Duration;
+
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::task::JoinHandle;
 
     use super::{ApiError, ConfigError, Error, HttpError, JobId, TimeoutKind};
 
@@ -843,12 +828,42 @@ mod tests {
         }
     }
 
+    /// Builds a client that uses neither the machine's proxy settings nor its
+    /// certificate store.
+    fn http_client() -> reqwest::Client {
+        reqwest::Client::builder()
+            .no_proxy()
+            .tls_certs_only([])
+            .build()
+            .unwrap()
+    }
+
     async fn transport_error(url: &str) -> reqwest::Error {
-        reqwest::Client::new()
+        http_client()
             .get(url)
             .send()
             .await
             .expect_err("the request must fail before a response")
+    }
+
+    /// Answers the first bytes one connection sends with `answer`, then reads
+    /// until the client hangs up.
+    ///
+    /// Closing with bytes left unread resets the connection, and Windows then
+    /// discards an answer the client has not read yet.
+    async fn serve_once(answer: &'static [u8]) -> (SocketAddr, JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0_u8; 1024];
+            let _read = socket.read(&mut request).await.unwrap();
+            socket.write_all(answer).await.unwrap();
+            // The client may already have hung up.
+            let _closed = socket.shutdown().await;
+            let _rest = socket.read_to_end(&mut Vec::new()).await;
+        });
+        (address, server)
     }
 
     fn job_id() -> JobId {
@@ -1029,14 +1044,11 @@ mod tests {
 
     #[tokio::test]
     async fn http_error_names_refused_connection_and_hides_the_url() {
-        // Bound but never listening, so the port cannot be reused and every
-        // connection is refused.
-        let reserved = tokio::net::TcpSocket::new_v4().unwrap();
-        reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-        let address = reserved.local_addr().unwrap();
+        // Nothing listens on port 1. A port that is bound but not listening
+        // would not do: macOS ignores connections to it.
+        let address = "127.0.0.1:1";
         let error =
             HttpError::new(transport_error(&format!("http://{address}/x?apikey=abc")).await);
-        drop(reserved);
         assert_eq!(
             error.to_string(),
             "HTTP transport error: connection refused"
@@ -1044,7 +1056,7 @@ mod tests {
         assert!(error.is_connect());
         let source = error.source().unwrap().to_string();
         assert!(!source.contains("apikey"), "{source}");
-        assert!(!source.contains(&address.to_string()), "{source}");
+        assert!(!source.contains(address), "{source}");
     }
 
     #[tokio::test]
@@ -1057,20 +1069,9 @@ mod tests {
 
     #[tokio::test]
     async fn http_error_names_tls_failure() {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
         // A plain HTTP answer to a TLS client hello fails the handshake.
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut hello = [0_u8; 1024];
-            let _read = socket.read(&mut hello).await.unwrap();
-            socket
-                .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
-                .await
-                .unwrap();
-        });
+        let (address, server) =
+            serve_once(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n").await;
         let error = HttpError::new(transport_error(&format!("https://{address}")).await);
         server.await.unwrap();
         assert_eq!(
@@ -1078,26 +1079,24 @@ mod tests {
             "HTTP transport error: TLS handshake failed"
         );
         assert!(error.is_connect());
+        let message = Error::Http(error).public_message();
+        assert!(
+            message.starts_with("Profilarr request failed: TLS handshake failed: "),
+            "{message}"
+        );
     }
 
     #[tokio::test]
     async fn http_error_names_body_read_failure() {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0_u8; 1024];
-            let _read = socket.read(&mut request).await.unwrap();
-            socket
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc")
-                .await
-                .unwrap();
-        });
-        let response = reqwest::get(format!("http://{address}/x")).await.unwrap();
-        server.await.unwrap();
+        let (address, server) =
+            serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc").await;
+        let response = http_client()
+            .get(format!("http://{address}/x"))
+            .send()
+            .await
+            .unwrap();
         let error = HttpError::new(response.bytes().await.unwrap_err());
+        server.await.unwrap();
         assert_eq!(
             error.to_string(),
             "HTTP transport error: failed to read the response body"
@@ -1105,10 +1104,52 @@ mod tests {
         assert!(!error.is_connect());
         assert!(Error::Http(error).outcome_unknown());
     }
+
+    #[tokio::test]
+    async fn a_transport_failure_without_a_name_of_its_own_shows_its_cause() {
+        for (answer, cause) in [
+            (&b""[..], "connection closed before message completed"),
+            (b"not HTTP\r\n\r\n", "invalid HTTP version parsed"),
+        ] {
+            let (address, server) = serve_once(answer).await;
+            let error = Error::Http(HttpError::new(
+                transport_error(&format!("http://{address}/x?apikey=abc")).await,
+            ));
+            server.await.unwrap();
+            assert_eq!(
+                error.public_message(),
+                format!("Profilarr request failed: {cause}")
+            );
+            assert!(error.outcome_unknown());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_invalid_base_url_shows_why() {
+        let error = Error::Config(ConfigError::InvalidBaseUrl {
+            source: url::ParseError::RelativeUrlWithoutBase,
+        });
+        assert_eq!(
+            error.public_message(),
+            "invalid base URL: relative URL without a base"
+        );
+    }
+
+    #[test]
+    fn only_a_gateway_failure_leaves_the_outcome_of_an_answered_request_unknown() {
+        for (status, unknown) in [(500, false), (502, true), (503, false), (504, true)] {
+            assert_eq!(
+                Error::Api(ApiError::new(status, String::new())).outcome_unknown(),
+                unknown,
+                "{status}"
+            );
+        }
+    }
+
     #[test]
     fn http_error_names_builder_failure_and_its_outcome_is_known() {
         let error = HttpError::new(
-            reqwest::Client::new()
+            http_client()
                 .get("not a URL")
                 .build()
                 .expect_err("an invalid URL fails to build"),
@@ -1325,12 +1366,11 @@ mod tests {
             ConfigError::ApiKeySourceConflict,
             ConfigError::FileNotFound {
                 path: "/etc/profilarr.toml".into(),
-                named_by: " set by PROFILARR_CONFIG",
+                var: Some("PROFILARR_CONFIG"),
             },
             ConfigError::Parse {
                 path: "config.toml".into(),
-                line: 2,
-                column: 11,
+                position: Some((2, 11)),
                 message: "invalid type: integer `********`, expected a string".to_string(),
             },
             ConfigError::InvalidEnv {
@@ -1351,9 +1391,7 @@ mod tests {
             },
             ConfigError::BaseUrlNotHttp,
             ConfigError::BaseUrlHasUserInfo,
-            ConfigError::EmptyApiKey {
-                source: "--api-key",
-            },
+            ConfigError::EmptyApiKey { layer: "--api-key" },
             ConfigError::InvalidApiKey {
                 reason: "API key contains characters not allowed in an HTTP header",
             },
@@ -1424,8 +1462,7 @@ mod tests {
     fn parse_error_without_a_location_prints_the_message_alone() {
         let error = ConfigError::Parse {
             path: "config.toml".into(),
-            line: 0,
-            column: 0,
+            position: None,
             message: "unexpected end of input".to_string(),
         };
         assert_eq!(
@@ -1435,10 +1472,10 @@ mod tests {
     }
 
     #[test]
-    fn config_public_message_adds_the_file_failure_kind() {
+    fn config_public_message_adds_only_a_cause_to_the_display_text() {
         let messages: Vec<_> = every_config_error()
             .into_iter()
-            .map(|error| Error::Config(error).public_message().into_owned())
+            .map(|error| Error::Config(error).public_message())
             .collect();
         assert_eq!(
             messages[4],
@@ -1446,12 +1483,11 @@ mod tests {
              permission denied"
         );
         assert_eq!(messages[5], "failed to read config.toml: permission denied");
-        for (index, message) in messages.iter().enumerate() {
+        for (error, message) in every_config_error().iter().zip(&messages) {
+            let display = error.to_string();
             assert!(!message.contains(BODY), "{message}");
-            if index != 4 && index != 5 {
-                let display = Error::Config(every_config_error().remove(index)).to_string();
-                assert_eq!(message, &display);
-            }
+            assert!(message.starts_with(&display), "{message}");
+            assert_eq!(*message != display, error.source().is_some(), "{message}");
         }
     }
 }

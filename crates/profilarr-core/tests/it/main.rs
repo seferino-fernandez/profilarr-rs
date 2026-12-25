@@ -2,7 +2,7 @@
 
 #![expect(
     clippy::unwrap_used,
-    reason = "unwrap is appropriate in integration test assertions"
+    reason = "clippy.toml allows unwrap only inside test functions, and the helpers they share unwrap too"
 )]
 
 mod client_api;

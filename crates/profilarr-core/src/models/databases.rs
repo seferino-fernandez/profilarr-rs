@@ -2,10 +2,12 @@
 //!
 //! [`DatabaseInstance`] represents a configured repository with credentials
 //! removed. Use [`CreateDatabaseInput`] to link one and [`UpdateDatabaseInput`]
-//! to change selected settings. [`ConflictStrategy`] controls reconciliation
-//! between local customizations and upstream changes.
+//! to change selected settings. [`ConflictStrategy`] chooses how local
+//! customizations and upstream changes are reconciled, and
+//! [`CurrentConflictStrategy`] reports the choice in effect.
 
 use jiff::Timestamp;
+use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 
 use super::wire_enum::wire_enum;
@@ -19,15 +21,36 @@ wire_enum! {
     /// Parsing accepts only the exact lowercase wire spelling.
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::{Error, models::ConflictStrategy};
     ///
     /// let value = ConflictStrategy::Override;
     /// assert_eq!(value.to_string().parse::<ConflictStrategy>()?, value);
-    /// assert!(matches!("Override".parse::<ConflictStrategy>(), Err(Error::InvalidInput { .. })));
+    /// assert_matches!("Override".parse::<ConflictStrategy>(), Err(Error::InvalidInput { .. }));
     /// # Ok::<(), Error>(())
     /// ```
     #[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Hash)]
     pub enum ConflictStrategy {
+        /// Applies upstream values over conflicting local customizations.
+        #[default]
+        Override => "override",
+        /// Aligns local customizations with the incoming upstream values.
+        Align => "align",
+        /// Leaves each conflict for an explicit operator decision.
+        Ask => "ask",
+    }
+}
+
+wire_enum! {
+    open
+    /// Reports how a linked database reconciles local customizations with
+    /// upstream changes.
+    ///
+    /// A request takes the strict [`ConflictStrategy`] instead; parse one from
+    /// [`Self::as_str`] to send a reported strategy back.
+    #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+    pub enum CurrentConflictStrategy {
         /// Applies upstream values over conflicting local customizations.
         #[default]
         Override => "override",
@@ -89,8 +112,8 @@ pub struct DatabaseInstance {
     pub git_user_name: Option<String>,
     /// Provides the Git author email for commits when configured.
     pub git_user_email: Option<String>,
-    /// Controls how synchronization handles local and upstream conflicts.
-    pub conflict_strategy: ConflictStrategy,
+    /// Reports how synchronization handles local and upstream conflicts.
+    pub conflict_strategy: CurrentConflictStrategy,
     /// Records the last successful synchronization time, or remains absent before success.
     #[serde(default, with = "crate::models::timestamp::option")]
     #[cfg_attr(
@@ -125,9 +148,12 @@ pub struct CreateDatabaseInput {
     pub name: String,
     /// Selects the Git repository to clone.
     pub repository_url: String,
-    /// Selects a branch, or uses the remote's default branch when absent.
+    /// Selects a branch. When absent, Profilarr uses `v2` for
+    /// `Dictionarry-Hub/database` and the remote's default branch for any
+    /// other repository.
     pub branch: Option<String>,
-    /// Supplies a personal access token for private access or pushes.
+    /// Supplies a personal access token for private access or pushes. Profilarr
+    /// then also requires [`Self::git_user_name`] and [`Self::git_user_email`].
     #[serde(serialize_with = "crate::models::wire::exposed_secret::serialize")]
     pub personal_access_token: Option<SecretString>,
     /// Supplies the Git author name required when a token is present.
@@ -138,7 +164,8 @@ pub struct CreateDatabaseInput {
     pub sync_strategy: i64,
     /// Controls whether Profilarr automatically pulls repository updates.
     pub auto_pull: bool,
-    /// Forces writes into local user operations and requires a configured token.
+    /// Forces writes into local user operations. Profilarr requires
+    /// [`Self::personal_access_token`] with it.
     pub local_ops_enabled: bool,
     /// Controls reconciliation when local customizations conflict with upstream changes.
     /// Omit to use Profilarr's `override` default. With a personal access token,
@@ -149,9 +176,9 @@ pub struct CreateDatabaseInput {
 impl CreateDatabaseInput {
     /// Creates an input that uses manual synchronization and the server's conflict default.
     ///
-    /// Automatic pulls and local user operations start disabled. The remote's
-    /// default branch is used until [`Self::branch`] is set. The conflict strategy
-    /// is omitted so Profilarr applies its `override` default.
+    /// Automatic pulls and local user operations start disabled. Profilarr picks
+    /// the branch until [`Self::branch`] is set. The conflict strategy is
+    /// omitted so Profilarr applies its `override` default.
     ///
     /// # Examples
     ///
@@ -196,13 +223,26 @@ pub(crate) fn check_sync_strategy(minutes: i64) -> crate::Result<()> {
     Ok(())
 }
 
+/// Rejects a blank personal access token, which Profilarr would treat as none
+/// at all without saying so.
+pub(crate) fn check_personal_access_token(token: Option<&SecretString>) -> crate::Result<()> {
+    if token.is_some_and(|token| token.expose_secret().trim().is_empty()) {
+        return Err(crate::Error::InvalidInput {
+            field: "personal_access_token",
+            message: "must not be blank".to_string(),
+        });
+    }
+    Ok(())
+}
+
 /// Changes only the linked-database settings whose fields are present.
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct UpdateDatabaseInput {
     /// Replaces the unique operator-facing database name when present.
     pub name: Option<String>,
-    /// Replaces the personal access token when present.
+    /// Replaces the personal access token when present. Profilarr then also
+    /// requires [`Self::git_user_name`] or [`Self::git_user_email`].
     #[serde(serialize_with = "crate::models::wire::exposed_secret::serialize")]
     pub personal_access_token: Option<SecretString>,
     /// Replaces the Git author name when present.
@@ -213,9 +253,13 @@ pub struct UpdateDatabaseInput {
     pub sync_strategy: Option<i64>,
     /// Enables or disables automatic pulls when present.
     pub auto_pull: Option<bool>,
-    /// Enables or disables forced local user operations when present.
+    /// Enables or disables forced local user operations when present. To
+    /// enable them, Profilarr requires [`Self::personal_access_token`] in the
+    /// same update, even when the database already has one.
     pub local_ops_enabled: Option<bool>,
-    /// Replaces the conflict policy when present.
+    /// Replaces the conflict policy when present. Together with
+    /// [`Self::personal_access_token`], Profilarr also requires
+    /// [`Self::local_ops_enabled`] to be true.
     pub conflict_strategy: Option<ConflictStrategy>,
 }
 
@@ -223,19 +267,21 @@ impl UpdateDatabaseInput {
     /// Checks that at least one database field is present.
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::{Error, models::UpdateDatabaseInput};
     ///
     /// let input = UpdateDatabaseInput { auto_pull: Some(false), ..Default::default() };
     /// input.validate()?;
-    /// assert!(matches!(UpdateDatabaseInput::default().validate(), Err(Error::InvalidInput { field: "database update", .. })));
+    /// assert_matches!(UpdateDatabaseInput::default().validate(), Err(Error::InvalidInput { field: "database update", .. }));
     /// # Ok::<(), Error>(())
     /// ```
     ///
     /// # Errors
     ///
     /// Returns [`crate::Error::InvalidInput`] with field database update when
-    /// no field is present, or with field `sync_strategy` when the interval
-    /// is negative.
+    /// no field is present, with field `personal_access_token` when the token
+    /// is blank, or with field `sync_strategy` when the interval is negative.
     pub fn validate(&self) -> crate::Result<()> {
         if self.name.is_none()
             && self.personal_access_token.is_none()
@@ -251,6 +297,7 @@ impl UpdateDatabaseInput {
                 message: "at least one field must be provided".to_string(),
             });
         }
+        check_personal_access_token(self.personal_access_token.as_ref())?;
         self.sync_strategy.map_or(Ok(()), check_sync_strategy)
     }
 }
@@ -267,6 +314,8 @@ pub struct SyncTriggerResponse {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     /// A `DatabaseInstance` as `GET /api/v1/databases/{id}` returns it.
@@ -306,6 +355,18 @@ mod tests {
         assert_eq!(wire["last_synced_at"], "2026-07-22T08:15:30Z");
         assert!(wire.get("git_user_name").is_none(), "{wire}");
         assert!(wire.get("git_user_email").is_none(), "{wire}");
+    }
+
+    #[test]
+    fn database_keeps_a_conflict_strategy_this_client_does_not_know() {
+        let mut body = database_wire();
+        body["conflict_strategy"] = serde_json::json!("merge");
+        let database: DatabaseInstance = serde_json::from_value(body).unwrap();
+        assert_eq!(database.conflict_strategy.to_string(), "merge");
+        assert_eq!(
+            serde_json::to_value(&database).unwrap()["conflict_strategy"],
+            "merge"
+        );
     }
 
     #[test]
@@ -384,20 +445,20 @@ mod tests {
     #[test]
     fn database_id_rejects_zero_and_negative_values() {
         for value in [0, -1, i64::MIN] {
-            assert!(matches!(
+            assert_matches!(
                 DatabaseId::try_from(value),
                 Err(crate::Error::InvalidInput {
                     field: "database id",
                     ..
                 })
-            ));
-            assert!(matches!(
+            );
+            assert_matches!(
                 value.to_string().parse::<DatabaseId>(),
                 Err(crate::Error::InvalidInput {
                     field: "database id",
                     ..
                 })
-            ));
+            );
             serde_json::from_value::<DatabaseId>(serde_json::json!(value)).unwrap_err();
         }
         for value in ["", "abc", "1.5", "+-1"] {
@@ -459,13 +520,13 @@ mod tests {
     fn conflict_strategy_rejects_non_wire_spellings() {
         for value in ["Override", "", "never"] {
             let error = value.parse::<ConflictStrategy>().unwrap_err();
-            assert!(matches!(
+            assert_matches!(
                 &error,
                 crate::Error::InvalidInput {
                     field: "conflict_strategy",
                     ..
                 }
-            ));
+            );
             let message = error.to_string();
             assert!(message.contains(&format!("{value:?}")));
             for variant in [
@@ -480,13 +541,13 @@ mod tests {
 
     #[test]
     fn database_update_requires_a_field() {
-        assert!(matches!(
+        assert_matches!(
             UpdateDatabaseInput::default().validate(),
             Err(crate::Error::InvalidInput {
                 field: "database update",
                 ..
             })
-        ));
+        );
     }
 
     #[test]

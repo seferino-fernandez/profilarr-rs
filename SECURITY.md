@@ -30,6 +30,8 @@ MCP client run a destructive tool that read-only mode or confirmation should
 have blocked, or send requests somewhere other than the configured Profilarr
 server.
 
-What Profilarr sends is passed on unchanged, in output and in errors, so a
+What Profilarr sends is passed on unmasked, in output and in errors, so a
 secret that Profilarr itself returns is a vulnerability in Profilarr. Those
 belong to the [Profilarr project](https://github.com/Dictionarry-Hub/profilarr).
+Only tables and cards leave something out: escape sequences and control
+characters that could disturb a terminal.

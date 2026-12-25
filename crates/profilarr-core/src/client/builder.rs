@@ -49,7 +49,7 @@ pub struct ProfilarrClientBuilder {
     api_key: Option<SecretString>,
     timeout: Duration,
     transfer_timeout: Duration,
-    http_client: Option<reqwest::Client>,
+    http_client: Option<reqwest::ClientBuilder>,
     #[cfg(feature = "test-util")]
     in_memory: Option<crate::testing::InMemory>,
 }
@@ -97,17 +97,28 @@ impl ProfilarrClientBuilder {
         self
     }
 
-    /// Sends every request through `http_client` instead of one the client
-    /// builds for itself.
+    /// Builds the HTTP client from `http_client` instead of from this crate's
+    /// own connect, certificate and proxy settings.
     ///
-    /// Build `http_client` with
-    /// [`redirect::Policy::none()`](reqwest::redirect::Policy::none): the API
-    /// key and user agent are attached to each request rather than set as
-    /// default headers, and a client that follows redirects would forward the
-    /// key to the redirect target. A 3xx response that reaches this crate is
-    /// still reported as [`crate::Error::Redirected`]. The supplied client's
-    /// proxy and connect settings apply as they are.
-    pub fn http_client(mut self, http_client: reqwest::Client) -> Self {
+    /// The API key, the user agent and this builder's timeouts are set on top.
+    /// Redirects are turned off, whatever policy `http_client` has, because
+    /// reqwest would forward the API key to the redirect target.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use profilarr_core::ProfilarrClient;
+    ///
+    /// # fn main() -> Result<(), profilarr_core::Error> {
+    /// let client = ProfilarrClient::builder()
+    ///     .http_client(reqwest::Client::builder().connect_timeout(Duration::from_secs(2)))
+    ///     .build()?;
+    /// # drop(client);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn http_client(mut self, http_client: reqwest::ClientBuilder) -> Self {
         self.http_client = Some(http_client);
         self
     }

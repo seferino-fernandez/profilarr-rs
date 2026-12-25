@@ -14,16 +14,18 @@ Options:
           Git repository URL
 
       --branch <BRANCH>
-          Branch to clone; omit to use the remote default
+          Branch to clone; omit to use the remote default, or `v2` for Dictionarry-Hub/database
 
       --pat <PERSONAL_ACCESS_TOKEN>
-          GitHub personal access token
+          GitHub personal access token; needs a Git author name and email
+          
+          A token on the command line shows in process listings such as `ps`.
 
       --git-user-name <GIT_USER_NAME>
-          Git author name, required by some token-authenticated repositories
+          Git author name, required with a personal access token
 
       --git-user-email <GIT_USER_EMAIL>
-          Git author email, required by some token-authenticated repositories
+          Git author email, required with a personal access token
 
       --sync-strategy <SYNC_STRATEGY>
           Auto-sync interval in minutes; defaults to zero, manual only
@@ -32,7 +34,7 @@ Options:
           Pull repository updates automatically
 
       --local-ops-enabled
-          Force writes into local user operations
+          Force writes into local user operations; needs a personal access token
 
       --conflict-strategy <CONFLICT_STRATEGY>
           Conflict policy; omit for the server default. With a personal access token, an explicit policy requires local operations to be enabled
@@ -75,5 +77,5 @@ Global options:
 
 Examples:
   profilarr databases create --name Community --repository-url https://github.com/example/database
-  profilarr databases create --name Mine --repository-url https://github.com/example/private --pat "$TOKEN" --auto-pull
+  profilarr databases create --name Mine --repository-url https://github.com/example/private --pat "$TOKEN" --git-user-name "Your Name" --git-user-email you@example.com --auto-pull
 ␄

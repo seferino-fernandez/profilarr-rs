@@ -87,7 +87,7 @@ async fn every_table_column_reads_a_value_of_the_output() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn outputs_are_exactly_what_profilarr_sent() {
+async fn the_openapi_document_is_returned_as_profilarr_sent_it() {
     let scratch = tempfile::tempdir().unwrap();
     let rows = request_table(scratch.path());
     let openapi = rows

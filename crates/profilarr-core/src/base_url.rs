@@ -46,24 +46,26 @@ impl BaseUrl {
     /// # Examples
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::{BaseUrl, ConfigError, Error};
     ///
-    /// assert!(matches!(
+    /// assert_matches!(
     ///     BaseUrl::parse("ftp://x"),
     ///     Err(Error::Config(ConfigError::BaseUrlNotHttp))
-    /// ));
-    /// assert!(matches!(
+    /// );
+    /// assert_matches!(
     ///     BaseUrl::parse("http://u:p@x"),
     ///     Err(Error::Config(ConfigError::BaseUrlHasUserInfo))
-    /// ));
-    /// assert!(matches!(
+    /// );
+    /// assert_matches!(
     ///     BaseUrl::parse("mailto:x"),
     ///     Err(Error::Config(ConfigError::BaseUrlNotHttp))
-    /// ));
-    /// assert!(matches!(
+    /// );
+    /// assert_matches!(
     ///     BaseUrl::parse(":bad"),
     ///     Err(Error::Config(ConfigError::InvalidBaseUrl { .. }))
-    /// ));
+    /// );
     /// ```
     pub fn parse(input: &str) -> Result<Self> {
         let mut url = Url::parse(input)
@@ -126,6 +128,8 @@ impl<'de> serde::Deserialize<'de> for BaseUrl {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::BaseUrl;
     use crate::{ConfigError, Error};
 
@@ -173,20 +177,25 @@ mod tests {
     }
 
     #[test]
-    fn from_str_and_deserialize_validate() {
-        assert_eq!(
-            "http://h/p".parse::<BaseUrl>().unwrap().as_url().path(),
-            "/p/"
-        );
-        let parsed: BaseUrl = serde_json::from_str(r#""http://h/p""#).unwrap();
-        assert_eq!(parsed.as_str(), "http://h/p/");
+    fn from_str_and_deserialize_normalize() {
+        let parsed: BaseUrl = "http://h/p".parse().unwrap();
+        assert_eq!(parsed.as_url().path(), "/p/");
+        let decoded: BaseUrl = serde_json::from_str(r#""http://h/p""#).unwrap();
+        assert_eq!(decoded, parsed);
+    }
 
+    #[test]
+    fn deserialize_names_rejected_userinfo_without_quoting_it() {
         let error = serde_json::from_str::<BaseUrl>(r#""http://u:secret@h""#).unwrap_err();
         assert!(!error.to_string().contains("secret"), "{error}");
         assert!(error.to_string().contains("userinfo"), "{error}");
-        assert!(matches!(
+    }
+
+    #[test]
+    fn text_that_is_not_a_url_is_rejected() {
+        assert_matches!(
             "nope".parse::<BaseUrl>(),
             Err(Error::Config(ConfigError::InvalidBaseUrl { .. }))
-        ));
+        );
     }
 }

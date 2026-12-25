@@ -2,7 +2,6 @@
 //! entry table every call is checked against, built once per handler.
 
 use std::collections::HashMap;
-use std::ops::Deref;
 use std::sync::Arc;
 
 use profilarr_core::ProfilarrClient;
@@ -17,10 +16,10 @@ use crate::config::{ConfirmDestructive, McpConfig};
 /// A cheap handle: cloning it bumps one reference count, so every clone
 /// shares the client, the tool table and the spent confirmations.
 #[derive(Clone)]
-pub struct AppTools(Arc<Inner>);
+pub struct AppTools(pub(super) Arc<Inner>);
 
 /// The state every [`AppTools`] handle shares.
-pub struct Inner {
+pub(super) struct Inner {
     pub(super) client: ProfilarrClient,
     /// Every tool by name, its schemas already closed.
     pub(super) entries: HashMap<String, ToolEntry>,
@@ -64,13 +63,5 @@ impl AppTools {
             confirmations: Confirmations::new(),
             read_only: mcp.read_only,
         }))
-    }
-}
-
-impl Deref for AppTools {
-    type Target = Inner;
-
-    fn deref(&self) -> &Inner {
-        &self.0
     }
 }

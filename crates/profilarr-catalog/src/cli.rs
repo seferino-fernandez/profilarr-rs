@@ -50,6 +50,15 @@ pub const GROUPS: &[Group] = &[
     },
 ];
 
+/// Resolves on Ctrl-C, or never when the process cannot listen for it.
+///
+/// The first call replaces the process's default, which is to end on Ctrl-C.
+pub async fn ctrl_c() {
+    if tokio::signal::ctrl_c().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
 /// An operation as a `profilarr` command.
 pub trait CliOperation: Operation {
     /// The leaf command's arguments: the operation's parameters plus any
@@ -62,16 +71,6 @@ pub trait CliOperation: Operation {
     /// A line added below an error after which the operation may still have
     /// taken effect.
     const MAY_HAVE_RUN: Option<&'static str> = None;
-
-    /// Rejects arguments that cannot work, before any configuration is
-    /// loaded or request sent.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`profilarr_core::Error::InvalidInput`] naming the argument.
-    fn check(_args: &Self::Args) -> profilarr_core::Result<()> {
-        Ok(())
-    }
 
     /// The operation's parameters.
     fn params(args: &Self::Args) -> Self::Params;

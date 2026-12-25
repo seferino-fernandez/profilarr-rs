@@ -1,0 +1,19 @@
+id: use-assert-matches
+valid:
+  - fn f() { assert_matches!(value, Some(_)); }
+  - fn f() { assert!(value.matches('a').count() == 1); }
+  - fn f() { assert!(!matches!(value, Some(_))); }
+  - 'const fn f() -> bool { matches!(value, Some(_)) }'
+invalid:
+  - fn f() { assert!(matches!(value, Some(_))); }
+  - 'fn f() { assert!(matches!(value, Some(_)), "{value:?}"); }'
+  - fn f() { assert!(matches!(value, Some(_)) && other); }
+  - fn f() { debug_assert!(matches!(value, Some(_))); }
+  - fn f() { std::assert!(matches!(value, Some(_))); }
+  - |
+    fn f() {
+        assert!(
+            matches!(value, Some(_)),
+            "{value:?}"
+        );
+    }

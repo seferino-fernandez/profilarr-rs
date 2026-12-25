@@ -1774,6 +1774,7 @@ dependencies = [
 name = "profilarr-mcp"
 version = "0.1.1"
 dependencies = [
+ "anstream",
  "anyhow",
  "assert_cmd",
  "clap",
@@ -1791,6 +1792,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "thiserror",
  "tokio",
  "toml",
  "tracing",

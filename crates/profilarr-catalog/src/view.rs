@@ -9,7 +9,8 @@ pub enum View {
     /// One row per item of an array, or one row for an object, with one
     /// cell per column.
     Table(&'static [Column]),
-    /// The whole output as JSON; it has no table form.
+    /// An OpenAPI document: whole as JSON, one row per operation as a table
+    /// or CSV.
     Document,
 }
 

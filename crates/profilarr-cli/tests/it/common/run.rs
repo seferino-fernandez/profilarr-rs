@@ -9,16 +9,16 @@ use profilarr_core::env::MapEnv;
 use profilarr_core::testing::InMemory;
 use profilarr_core::{ProfilarrClient, SecretString};
 
-/// The environment every in-process run starts from: no colour and a fixed
-/// time zone, whatever the developer's shell exports.
+/// The environment every in-process run starts from: no colour, whatever the
+/// developer's shell exports.
 pub(crate) fn env() -> MapEnv {
-    MapEnv::new().with("NO_COLOR", "1").with("TZ", "UTC")
+    MapEnv::new().with("NO_COLOR", "1")
 }
 
 /// A client answered by `upstream`.
 #[expect(
     clippy::unwrap_used,
-    reason = "a client over the in-memory transport needs only an API key"
+    reason = "nothing the in-memory client is built from can be rejected"
 )]
 pub(crate) fn client(upstream: &InMemory) -> ProfilarrClient {
     ProfilarrClient::builder()
@@ -50,12 +50,7 @@ impl Ran {
 
     /// Asserts the exit code is `expected`, showing stderr when it is not.
     pub(crate) fn assert_code(&self, expected: u8) -> &Self {
-        assert_eq!(
-            format!("{:?}", self.code),
-            format!("{:?}", ExitCode::from(expected)),
-            "stderr: {}",
-            self.err
-        );
+        assert_eq!(self.code, ExitCode::from(expected), "stderr: {}", self.err);
         self
     }
 }
@@ -122,16 +117,8 @@ impl io::Write for FailingOutput {
 impl Output for FailingOutput {}
 
 /// Runs `profilarr args...` against `upstream` with stdout failing as
-/// `error` does; returns the exit code and stderr.
-#[expect(
-    clippy::unwrap_used,
-    reason = "the CLI writes only UTF-8 to its streams"
-)]
-pub(crate) fn run_failing(
-    args: &[&str],
-    upstream: &InMemory,
-    error: fn() -> io::Error,
-) -> (ExitCode, String) {
+/// `error` does.
+pub(crate) fn run_failing(args: &[&str], upstream: &InMemory, error: fn() -> io::Error) -> Ran {
     let mut err = Vec::new();
     let code = run_with_client(
         argv(args),
@@ -140,5 +127,5 @@ pub(crate) fn run_failing(
         &mut err,
         &mut &b""[..],
     );
-    (code, String::from_utf8(err).unwrap())
+    Ran::new(code, Vec::new(), err)
 }

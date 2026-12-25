@@ -122,6 +122,9 @@ impl<'a> Jobs<'a> {
     /// status this client does not recognize counts as still in progress, so
     /// polling continues until the job settles or the timeout expires.
     ///
+    /// A scheduled job returns to [`JobStatus::Queued`] after each run, so
+    /// waiting for one can end in [`Error::JobTimedOut`] even though it ran.
+    ///
     /// # Examples
     ///
     /// A timed-out wait leaves the job running upstream, so it is not a
@@ -171,17 +174,9 @@ impl<'a> Jobs<'a> {
                 match job.status {
                     JobStatus::Success => return Ok(job),
                     JobStatus::Failed => {
-                        let message = job
-                            .result
-                            .as_ref()
-                            .and_then(|result| result.error.as_deref().or(result.output.as_deref()))
-                            .map_or_else(
-                                || "Profilarr did not provide failure details".to_string(),
-                                str::to_string,
-                            );
                         return Err(Error::JobFailed {
                             job_id: id,
-                            message,
+                            message: failure_text(&job),
                         });
                     }
                     JobStatus::Cancelled => return Err(Error::JobCancelled { job_id: id }),
@@ -200,16 +195,50 @@ impl<'a> Jobs<'a> {
     }
 }
 
+/// Returns the first of the failed `job`'s error and output that says anything.
+fn failure_text(job: &JobResponse) -> String {
+    job.result
+        .as_ref()
+        .and_then(|result| {
+            [&result.error, &result.output]
+                .into_iter()
+                .flatten()
+                .find(|text| !text.trim().is_empty())
+        })
+        .map_or_else(
+            || "Profilarr did not provide failure details".to_string(),
+            Clone::clone,
+        )
+}
+
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::time::Duration;
 
     use super::JobWaitOptions;
+    use crate::Error;
 
     #[test]
-    fn wait_options_require_positive_durations() {
-        JobWaitOptions::new(Duration::ZERO, Duration::from_secs(1)).unwrap_err();
-        JobWaitOptions::new(Duration::from_secs(1), Duration::ZERO).unwrap_err();
+    fn wait_options_reject_a_zero_poll_interval() {
+        assert_matches!(
+            JobWaitOptions::new(Duration::ZERO, Duration::from_secs(1)),
+            Err(Error::InvalidInput {
+                field: "poll_interval",
+                ..
+            })
+        );
+    }
+
+    #[test]
+    fn wait_options_reject_a_zero_timeout() {
+        assert_matches!(
+            JobWaitOptions::new(Duration::from_secs(1), Duration::ZERO),
+            Err(Error::InvalidInput {
+                field: "timeout",
+                ..
+            })
+        );
     }
 
     #[test]

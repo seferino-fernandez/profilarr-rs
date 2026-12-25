@@ -1,6 +1,7 @@
 //! The transfer operations' local file handling: atomic downloads and
 //! uploads checked before any request.
 
+use std::assert_matches;
 use std::path::Path;
 
 use profilarr_core::testing::{Canned, InMemory, StatusCode};
@@ -46,10 +47,9 @@ async fn download_keeps_an_existing_destination_unless_forced() {
     tokio::fs::write(&destination, b"original").await.unwrap();
     let upstream = archive(b"replacement");
 
-    let error = download(&upstream, &destination, false).await.unwrap_err();
-    assert!(
-        matches!(&error, Error::InvalidInput { field: "dest", message } if message.contains("--force")),
-        "{error:?}"
+    assert_matches!(
+        download(&upstream, &destination, false).await,
+        Err(Error::InvalidInput { field: "dest", message }) if message.contains("--force")
     );
     assert_eq!(upstream.requests(), []);
     assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"original");
@@ -72,6 +72,55 @@ async fn a_failed_download_leaves_the_destination_alone() {
 
     download(&upstream, &destination, true).await.unwrap_err();
     assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"original");
+}
+
+#[tokio::test]
+async fn a_missing_directory_is_not_a_destination() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("missing/");
+    let upstream = archive(b"archive");
+
+    assert_matches!(
+        download(&upstream, &missing, true).await,
+        Err(Error::InvalidInput { field: "dest", message })
+            if message.ends_with("is not a directory")
+    );
+    assert_eq!(upstream.requests(), []);
+}
+
+/// What stops the look at `file/` is reported, not guessed to be a missing
+/// directory.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_destination_that_cannot_be_inspected_says_so() {
+    let directory = tempfile::tempdir().unwrap();
+    tokio::fs::write(directory.path().join("file"), b"original")
+        .await
+        .unwrap();
+    let upstream = archive(b"archive");
+
+    let error = download(&upstream, &directory.path().join("file/"), true)
+        .await
+        .unwrap_err();
+
+    let source = std::error::Error::source(&error).map(ToString::to_string);
+    assert_matches!(source, Some(source) if source.starts_with("failed to inspect"));
+    assert_eq!(upstream.requests(), []);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_dangling_link_counts_as_an_existing_destination() {
+    let directory = tempfile::tempdir().unwrap();
+    let link = directory.path().join("link.tar.gz");
+    std::os::unix::fs::symlink(directory.path().join("nowhere"), &link).unwrap();
+    let upstream = archive(b"archive");
+
+    assert_matches!(
+        download(&upstream, &link, false).await,
+        Err(Error::InvalidInput { field: "dest", message }) if message.contains("--force")
+    );
+    assert_eq!(upstream.requests(), []);
 }
 
 async fn upload(path: &Path) -> profilarr_core::Result<()> {
@@ -100,20 +149,15 @@ async fn upload_rejects_what_is_not_a_backup_archive_before_any_request() {
 
     let folder = directory.path().join("folder.tar.gz");
     tokio::fs::create_dir(&folder).await.unwrap();
-    let directory_error = upload(&folder).await.unwrap_err();
-    assert!(
-        matches!(&directory_error, Error::InvalidInput { field: "path", message } if message.ends_with("is not a regular file")),
-        "{directory_error:?}"
+    assert_matches!(
+        upload(&folder).await,
+        Err(Error::InvalidInput { field: "path", message })
+            if message.ends_with("is not a regular file")
     );
 
     let missing = directory.path().join("missing.tar.gz");
     let missing_error = upload(&missing).await.unwrap_err();
     let source = std::error::Error::source(&missing_error).map(ToString::to_string);
-    assert!(
-        matches!(missing_error, Error::Io(_))
-            && source
-                .as_deref()
-                .is_some_and(|source| source.starts_with("failed to inspect upload")),
-        "{source:?}"
-    );
+    assert_matches!(missing_error, Error::Io(_));
+    assert_matches!(source, Some(source) if source.starts_with("failed to inspect upload"));
 }

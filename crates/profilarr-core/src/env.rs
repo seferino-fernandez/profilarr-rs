@@ -2,17 +2,19 @@
 //!
 //! [`SystemEnv`] reads the process environment, while
 //! [`MapEnv`] supplies an in-memory source for embedding and
-//! tests. [`env_non_empty`] treats an empty string as
-//! unset. The typed parsers [`env_parse`] and
+//! tests. [`env_text`] reads a variable as it is and [`env_non_empty`] treats
+//! an empty string as unset. The typed parsers [`env_parse`] and
 //! [`env_parse_bool`] trim the value first, treat an
 //! empty or whitespace-only value as unset, and return [`Error::Config`] naming
 //! the variable and the expected form, never the value, when the value does
 //! not parse.
 
+use std::collections::HashMap;
+use std::env::VarError;
+use std::str::FromStr;
+
 use crate::Result;
 use crate::error::{ConfigError, Error};
-use std::collections::HashMap;
-use std::str::FromStr;
 
 /// The variable naming the configuration file.
 pub const CONFIG: &str = "PROFILARR_CONFIG";
@@ -40,6 +42,16 @@ pub trait Env {
     /// `Some("")`. Call sites that want to treat empty as missing should
     /// layer [`env_non_empty`] on top.
     fn get(&self, key: &str) -> Option<String>;
+
+    /// Returns true when `key` is set to text that is not UTF-8, for which
+    /// [`Env::get`] returns `None`.
+    ///
+    /// Configuration loading reports such a variable instead of treating it as
+    /// unset. Defaults to `false`.
+    fn is_not_unicode(&self, key: &str) -> bool {
+        let _ = key;
+        false
+    }
 }
 
 /// Reads [`Env`] values from the current process environment.
@@ -49,6 +61,10 @@ pub struct SystemEnv;
 impl Env for SystemEnv {
     fn get(&self, key: &str) -> Option<String> {
         std::env::var(key).ok()
+    }
+
+    fn is_not_unicode(&self, key: &str) -> bool {
+        matches!(std::env::var(key), Err(VarError::NotUnicode(_)))
     }
 }
 
@@ -95,6 +111,33 @@ impl Env for MapEnv {
     }
 }
 
+/// Returns the value of `key` from `env` as it is, if set.
+///
+/// # Errors
+///
+/// Returns [`ConfigError::InvalidEnv`] naming `key` when its value is not
+/// UTF-8, which [`Env::get`] alone reports as unset.
+///
+/// # Examples
+///
+/// ```
+/// use profilarr_core::env::{MapEnv, env_text};
+///
+/// let env = MapEnv::new().with("SET", " value ");
+/// assert_eq!(env_text(&env, "SET").unwrap().as_deref(), Some(" value "));
+/// assert_eq!(env_text(&env, "UNSET").unwrap(), None);
+/// ```
+pub fn env_text(env: &impl Env, key: &str) -> Result<Option<String>> {
+    let value = env.get(key);
+    if value.is_none() && env.is_not_unicode(key) {
+        return Err(Error::Config(ConfigError::InvalidEnv {
+            var: key.to_owned(),
+            expected: "UTF-8 text",
+        }));
+    }
+    Ok(value)
+}
+
 /// Returns the value of `key` from `env` if it is set and non-empty.
 ///
 /// Treats empty strings as "unset" so a `FOO=` line in a `.env` file or a
@@ -122,7 +165,8 @@ pub fn env_non_empty(env: &impl Env, key: &str) -> Option<String> {
 /// # Errors
 ///
 /// Returns [`ConfigError::InvalidEnv`] naming `key` and `expected` when the
-/// trimmed value does not parse as `T`. The value itself is never part of the
+/// trimmed value does not parse as `T`, or naming `key` when the value is not
+/// UTF-8. The value itself is never part of the
 /// error, because it can hold a credential.
 ///
 /// # Examples
@@ -160,7 +204,7 @@ pub fn env_parse<T: FromStr>(
 /// # Errors
 ///
 /// Returns [`ConfigError::InvalidEnv`] naming `key` and the accepted spellings
-/// for any other value.
+/// for any other value, or naming `key` when the value is not UTF-8.
 ///
 /// # Examples
 ///
@@ -198,7 +242,7 @@ fn parse_trimmed<T>(
     expected: &'static str,
     parse: impl FnOnce(&str) -> Option<T>,
 ) -> Result<Option<T>> {
-    let Some(raw) = env.get(key) else {
+    let Some(raw) = env_text(env, key)? else {
         return Ok(None);
     };
     let value = raw.trim();
@@ -215,6 +259,8 @@ fn parse_trimmed<T>(
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     #[test]
@@ -258,10 +304,10 @@ mod tests {
     fn bool_rejects_unrecognized_value_naming_key_and_spellings_but_not_the_value() {
         let env = MapEnv::new().with("FLAG", " maybe ");
         let err = env_parse_bool(&env, "FLAG").unwrap_err();
-        assert!(matches!(
+        assert_matches!(
             &err,
             Error::Config(ConfigError::InvalidEnv { var, .. }) if var == "FLAG"
-        ));
+        );
         assert_eq!(
             err.to_string(),
             "invalid FLAG: expected one of 1, true, yes, on, 0, false, no, off"
@@ -287,7 +333,7 @@ mod tests {
     fn invalid_number_names_key_and_expected_form_but_not_the_value() {
         let env = MapEnv::new().with("PORT", "300");
         let err = env_parse::<u8>(&env, "PORT", "a number from 0 to 255").unwrap_err();
-        assert!(matches!(err, Error::Config(ConfigError::InvalidEnv { .. })));
+        assert_matches!(err, Error::Config(ConfigError::InvalidEnv { .. }));
         assert_eq!(
             err.to_string(),
             "invalid PORT: expected a number from 0 to 255"

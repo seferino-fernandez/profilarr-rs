@@ -46,7 +46,7 @@ const DATABASE_COMPACT: &[&str] = &[
     "sync_strategy",
 ];
 
-/// The first half of the list and get tools.
+/// Every tool that takes `verbose`.
 fn cases() -> Vec<Case> {
     let mut cases = vec![
         Case {
@@ -111,7 +111,7 @@ fn cases() -> Vec<Case> {
     cases
 }
 
-/// The second half of the list and get tools.
+/// The rest of [`cases`].
 fn more_cases() -> Vec<Case> {
     vec![
         Case {

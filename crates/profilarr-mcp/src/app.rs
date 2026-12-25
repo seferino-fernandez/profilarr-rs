@@ -2,12 +2,14 @@
 
 use std::error::Error;
 use std::fmt::Display;
-use std::io::stderr;
+use std::io::{stderr, stdout};
 use std::process::ExitCode;
 
+use anstream::{AutoStream, ColorChoice};
 use clap::{CommandFactory, Parser};
 use clap_complete::CompleteEnv;
 use profilarr_core::ProfilarrClient;
+use profilarr_core::env::{Env, SystemEnv, env_text};
 use tracing::{Level, Metadata};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::{LevelFilter, filter_fn};
@@ -41,15 +43,17 @@ pub async fn run() -> ExitCode {
 
     // Static completion scripts need no config, so emit and return early.
     if let Some(Command::Completions { shell }) = &args.command {
-        completions::run(*shell, Args::command());
-        return ExitCode::SUCCESS;
+        return match completions::run(*shell, Args::command(), &mut stdout()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => failure(format_args!("cannot write to stdout: {error}")),
+        };
     }
 
     // Man pages need no config, so emit and return early.
     if let Some(Command::Man { out_dir }) = &args.command {
         return match man::run(Args::command(), out_dir) {
             Ok(()) => ExitCode::SUCCESS,
-            Err(error) => failure(error),
+            Err(error) => failure(format_args!("{error:#}")),
         };
     }
 
@@ -74,12 +78,14 @@ pub async fn run() -> ExitCode {
 
     match stdio::serve(AppTools::new(client, &config.mcp)).await {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => failure(error),
+        Err(error) => failure(format_args!("{error:#}")),
     }
 }
 
 /// Logs to stderr at the level `RUST_LOG` > `-v`/`-q` > `[log] level` >
-/// info, warning once when the configured level is not a level.
+/// info, warning once when `RUST_LOG` or the configured level is not valid.
+/// The colour rules are those of help and errors, which clap prints through
+/// `anstream` too.
 ///
 /// # Errors
 ///
@@ -88,14 +94,15 @@ fn init_logging(
     flag: Option<LevelFilter>,
     configured: Option<&str>,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    let env_filter = EnvFilter::try_from_default_env().ok();
-    let (level, invalid) = match (&env_filter, flag) {
+    let (env_filter, invalid_filter) = environment_filter(&SystemEnv);
+    let (level, invalid_level) = match (&env_filter, flag) {
         (Some(_), _) => (DEFAULT_LOG_LEVEL, false),
         (None, Some(flag)) => (flag, false),
         (None, None) => configured.map_or((DEFAULT_LOG_LEVEL, false), configured_level),
     };
     tracing_subscriber::fmt()
         .with_writer(stderr)
+        .with_ansi(AutoStream::choice(&stderr()) != ColorChoice::Never)
         .with_env_filter(env_filter.unwrap_or_else(|| {
             EnvFilter::new(format!(
                 "profilarr_core={level},profilarr_mcp={level},rmcp={level}"
@@ -104,14 +111,32 @@ fn init_logging(
         .finish()
         .with(filter_fn(|metadata| !may_quote_messages(metadata)))
         .try_init()?;
-    if invalid {
-        // The value is not echoed: a mistyped secret could land in this setting.
+    // Neither value is echoed: a mistyped secret could land in these settings.
+    if invalid_filter {
+        tracing::warn!(
+            "{} is not a valid log filter and is ignored",
+            EnvFilter::DEFAULT_ENV
+        );
+    }
+    if invalid_level {
         tracing::warn!(
             "the configured log level (PROFILARR_LOG_LEVEL or [log] level) is not a valid level; \
              using {DEFAULT_LOG_LEVEL}"
         );
     }
     Ok(())
+}
+
+/// The filter `RUST_LOG` sets in `env`, none when it is unset or blank, and
+/// whether it holds something else than a filter.
+fn environment_filter(env: &impl Env) -> (Option<EnvFilter>, bool) {
+    match env_text(env, EnvFilter::DEFAULT_ENV) {
+        Ok(Some(directives)) if !directives.trim().is_empty() => {
+            EnvFilter::try_new(directives).map_or((None, true), |filter| (Some(filter), false))
+        }
+        Ok(_) => (None, false),
+        Err(_not_unicode) => (None, true),
+    }
 }
 
 /// Whether an event is one of rmcp's debug or trace events. Some of them quote

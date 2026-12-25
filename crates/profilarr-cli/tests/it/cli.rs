@@ -37,49 +37,7 @@ fn help(args: &[&str]) -> String {
 }
 
 #[test]
-fn help_lists_subcommands() {
-    let help = help(&[]);
-    for group in [
-        "health",
-        "status",
-        "system",
-        "arr-instances",
-        "settings",
-        "databases",
-        "jobs",
-        "backups",
-        "announcements",
-    ] {
-        assert!(help.contains(group), "{group}:\n{help}");
-    }
-}
-
-#[test]
-fn domain_help_lists_operator_commands() {
-    for (domain, expected) in [
-        ("system", &["health", "status", "openapi"][..]),
-        ("arr-instances", &["list"]),
-        (
-            "databases",
-            &["list", "get", "create", "update", "delete", "sync"],
-        ),
-        ("jobs", &["get", "wait"]),
-        (
-            "backups",
-            &["list", "create", "download", "upload", "delete"],
-        ),
-        ("settings", &["get", "update"]),
-        ("announcements", &["list", "get"]),
-    ] {
-        let help = help(&[domain]);
-        for subcommand in expected {
-            assert!(help.contains(subcommand), "{domain} {subcommand}:\n{help}");
-        }
-    }
-}
-
-#[test]
-fn deletes_require_explicit_acknowledgement() {
+fn destructive_commands_need_yes_without_a_terminal() {
     for args in [
         &["backups", "delete", "backup-test.tar.gz"][..],
         &["databases", "delete", "7"],
@@ -403,10 +361,7 @@ fn database_create_rejects_pat_with_explicit_strategy_without_local_ops() {
         ],
         &upstream,
     );
-    assert_ne!(
-        format!("{:?}", ran.code),
-        format!("{:?}", std::process::ExitCode::SUCCESS)
-    );
+    ran.assert_code(2);
     assert!(ran.err.contains("conflict_strategy"), "{}", ran.err);
     assert!(
         ran.err.contains("requires local_ops_enabled"),
@@ -438,7 +393,7 @@ fn database_sync_returns_queued_job_id_and_exits_4() {
 }
 
 #[test]
-fn announcement_get_marks_read_endpoint_and_returns_detail() {
+fn announcement_get_fetches_one_announcement_with_its_body() {
     let id = "01K8000000000000000000000B";
     let upstream = answering(
         Method::GET,
@@ -469,6 +424,33 @@ fn jobs_wait_returns_an_immediately_completed_job() {
         ran.out
     );
     assert_eq!(upstream.requests()[0].path, ["api", "v1", "jobs", "44"]);
+}
+
+#[test]
+fn jobs_wait_exits_1_for_a_job_that_failed_or_was_cancelled() {
+    for (job, message) in [
+        ("get_job.failed", "job 44 failed: disk full"),
+        ("get_job.cancelled", "job 44 was cancelled"),
+    ] {
+        let upstream = answering(
+            Method::GET,
+            "/api/v1/jobs/{id}",
+            Canned::json(&fixture(job)),
+        );
+        let ran = run(&["jobs", "wait", "44"], &upstream);
+        ran.assert_code(1);
+        assert_eq!(ran.out, "", "{job}");
+        assert_eq!(ran.err, format!("profilarr: {message}\n"));
+    }
+}
+
+#[test]
+fn a_queued_write_whose_answer_names_no_job_exits_1() {
+    let upstream = answering(Method::POST, "/api/v1/backups", Canned::json(&json!({})));
+    let ran = run(&["backups", "create"], &upstream);
+    ran.assert_code(1);
+    assert_eq!(ran.out, "");
+    assert_eq!(ran.err, "profilarr: Profilarr did not return the job id\n");
 }
 
 #[test]
@@ -619,10 +601,7 @@ fn expired_key_401_reports_expiry() {
 fn database_update_without_flags_uses_core_validation() {
     let upstream = InMemory::new();
     let ran = run(&["databases", "update", "7"], &upstream);
-    assert_ne!(
-        format!("{:?}", ran.code),
-        format!("{:?}", std::process::ExitCode::SUCCESS)
-    );
+    ran.assert_code(2);
     assert!(
         ran.err.contains("at least one field must be provided"),
         "{}",

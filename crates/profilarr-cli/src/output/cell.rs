@@ -1,5 +1,6 @@
 //! The text of one table or CSV cell, taken from JSON.
 
+use anstream::adapter::strip_str;
 use serde_json::Value;
 
 /// Which format a cell is written for.
@@ -39,6 +40,17 @@ pub(crate) const fn is_plain(value: &Value) -> bool {
     )
 }
 
+/// `text` without what would restyle or drive a terminal: escape sequences and
+/// control characters, such as a bell or a backspace.
+///
+/// Line breaks and tabs stay. The C1 control characters go too, because some
+/// terminals read them as the start of a sequence.
+pub(crate) fn without_escapes(text: &str) -> String {
+    strip_str(text)
+        .to_string()
+        .replace(|c| matches!(c, '\u{80}'..='\u{9f}'), "")
+}
+
 const fn boolean(flag: bool, medium: Medium) -> &'static str {
     match (medium, flag) {
         (Medium::Table, true) => "Yes",
@@ -60,7 +72,22 @@ fn count(length: usize, noun: &str) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{Medium, cell};
+    use super::{Medium, cell, without_escapes};
+
+    #[test]
+    fn only_escape_sequences_and_invisible_controls_are_stripped() {
+        for (text, expected) in [
+            ("plain [31m] text", "plain [31m] text"),
+            ("a\tb\nc\rd", "a\tb\nc\rd"),
+            ("\u{1b}[31mred\u{1b}[0m", "red"),
+            ("\u{1b}]0;title\u{7}after", "after"),
+            ("\u{9b}31mred", "31mred"),
+            ("a\0b\u{7}c\u{8}d\u{7f}e\u{85}f", "abcdef"),
+            ("Amélie 日本 🎬", "Amélie 日本 🎬"),
+        ] {
+            assert_eq!(without_escapes(text), expected, "{text:?}");
+        }
+    }
 
     #[test]
     fn booleans_read_yes_and_no_only_in_tables() {

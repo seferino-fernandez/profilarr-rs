@@ -4,7 +4,8 @@
 # PROFILARR_CONFIG. Each key below names the environment variable that
 # overrides it. Precedence, highest first: command-line flag, PROFILARR_*
 # environment variable, PROFILARR_*_FILE environment variable, this file,
-# built-in default. Every key is optional.
+# built-in default. Every key is optional; an unknown key inside a table below
+# is an error in the programs that read it, which for [mcp] is the MCP server.
 
 # Profilarr base URL; http or https only, no user:password.
 # Env: PROFILARR_BASE_URL. Default: "http://localhost:6868".
@@ -26,12 +27,13 @@ base_url = "http://localhost:6868"
 # level = "info"
 
 [http]
-# Whole seconds allowed for each request, including its response body.
+# Whole seconds, above zero, allowed for each request, including its response
+# body.
 # Env: PROFILARR_HTTP_TIMEOUT_SECS. Default: 30.
 timeout_secs = 30
 
-# Whole seconds allowed for backup download, backup upload and database
-# creation, in place of timeout_secs.
+# Whole seconds, above zero, allowed for backup download, backup upload and
+# database creation, in place of timeout_secs.
 # Env: PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS. Default: 300.
 transfer_timeout_secs = 300
 

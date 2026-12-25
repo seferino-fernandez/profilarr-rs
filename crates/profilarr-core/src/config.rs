@@ -8,20 +8,20 @@
 //! Secret files are read at load time and have leading and trailing whitespace
 //! removed.
 
-use crate::BaseUrl;
-use crate::Result;
-use crate::client::{DEFAULT_BASE_URL, DEFAULT_TIMEOUT, DEFAULT_TRANSFER_TIMEOUT};
-use crate::env::{self, Env, SystemEnv, env_non_empty, env_parse};
-use crate::error::{ConfigError, Error};
-use secrecy::ExposeSecret;
-use secrecy::SecretString;
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
-use std::path::Path;
-use std::path::PathBuf;
+use std::num::NonZeroU64;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const SECONDS: &str = "a whole number of seconds";
+use secrecy::{ExposeSecret, SecretString};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+
+use crate::client::{DEFAULT_BASE_URL, DEFAULT_TIMEOUT, DEFAULT_TRANSFER_TIMEOUT};
+use crate::env::{self, Env, SystemEnv, env_non_empty, env_parse, env_text};
+use crate::error::{ConfigError, Error};
+use crate::{BaseUrl, Result};
+
+const SECONDS: &str = "a whole number of seconds above zero";
 
 /// Configures the Profilarr API endpoint, credentials, logging, and timeouts.
 ///
@@ -60,7 +60,7 @@ pub struct LogConfig {
 
 /// Configures total-request and transfer timeouts.
 ///
-/// [`Config::load`] reads each limit as whole seconds from the `[http]` keys
+/// [`Config::load`] reads each limit as whole seconds above zero from the `[http]` keys
 /// `timeout_secs` and `transfer_timeout_secs`, or from
 /// `PROFILARR_HTTP_TIMEOUT_SECS` and `PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS`.
 /// Code that builds a [`Config`] directly can set any [`Duration`].
@@ -140,6 +140,7 @@ pub struct ConfigOverrides {
 /// configuration file unless [`Path::exists`] confirms one, so a lookup that
 /// fails, for example on permission denied, also falls back to defaults.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ConfigPathSource {
     /// The caller passed the path, typically from a `--config` flag.
     Explicit,
@@ -151,10 +152,13 @@ pub enum ConfigPathSource {
 }
 
 /// On-disk TOML shape. All fields optional; missing fields use defaults.
+///
+/// Top-level names it does not know are ignored, because an extension can own
+/// them; an unknown key inside `[log]` or `[http]` is an error.
 #[derive(Debug, Default, Deserialize)]
 struct ConfigFile {
     base_url: Option<String>,
-    api_key: Option<String>,
+    api_key: Option<SecretString>,
     api_key_file: Option<String>,
     #[serde(default)]
     log: LogFile,
@@ -168,14 +172,16 @@ struct ConfigFile {
 struct NoExtension {}
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LogFile {
     level: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct HttpFile {
-    timeout_secs: Option<u64>,
-    transfer_timeout_secs: Option<u64>,
+    timeout_secs: Option<NonZeroU64>,
+    transfer_timeout_secs: Option<NonZeroU64>,
 }
 
 impl Config {
@@ -198,9 +204,11 @@ impl Config {
     ///   `PROFILARR_CONFIG` does not exist, and [`ConfigError::Read`] when the
     ///   configuration file cannot be read.
     /// - [`ConfigError::Parse`] when the file is not valid TOML for the
-    ///   expected shape.
-    /// - [`ConfigError::InvalidEnv`] when a `PROFILARR_HTTP_*_TIMEOUT_SECS`
-    ///   variable is not a whole number of seconds.
+    ///   expected shape, or `[log]` or `[http]` holds a key that does not
+    ///   exist.
+    /// - [`ConfigError::InvalidEnv`] when `PROFILARR_HTTP_TIMEOUT_SECS` or
+    ///   `PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS` is not a whole number of
+    ///   seconds above zero, or a variable that is read is not UTF-8.
     /// - [`ConfigError::ApiKeySourceConflict`] when the file sets both
     ///   `api_key` and `api_key_file` and no higher layer supplies the key.
     /// - [`ConfigError::SecretFile`] when the winning secret file cannot be
@@ -217,6 +225,9 @@ impl Config {
     ///
     /// This method has the same precedence as [`Config::load`] but reads
     /// variables through `env`, which is useful for embedding and tests.
+    /// The default locations stay those of the current user: unless
+    /// `overrides` or `PROFILARR_CONFIG` in `env` names a file, the user's
+    /// own configuration is loaded.
     ///
     /// # Errors
     ///
@@ -229,8 +240,9 @@ impl Config {
     ///
     /// `X` is decoded from the same TOML document as the core fields, so a caller
     /// can own a table such as `[mcp]` without reading the file a second time.
-    /// The core fields ignore the keys core does not name, and `X` ignores the keys
-    /// `X` does not name. Precedence and environment layering are the same as
+    /// A top-level name that neither knows is ignored. An unknown key inside `[log]`
+    /// or `[http]` is an error; `X` decides the same for its own tables, for example
+    /// with `#[serde(deny_unknown_fields)]`. Precedence and environment layering are the same as
     /// [`Config::load_with_env`]. When no file is found at a default location,
     /// `X::default()` is returned with the default configuration.
     ///
@@ -272,6 +284,9 @@ impl Config {
         overrides: ConfigOverrides,
         env: &impl Env,
     ) -> Result<(Self, X)> {
+        if overrides.config_path.is_none() {
+            env_text(env, env::CONFIG)?;
+        }
         let resolved = Self::resolve_config_path(overrides.config_path.as_deref(), env);
         Self::load_resolved(resolved, overrides, env)
     }
@@ -295,21 +310,21 @@ impl Config {
         } = file;
 
         let mut config = Config::default();
-        config.log.level = env_non_empty(env, env::LOG_LEVEL).or(log.level);
+        config.log.level = non_empty_text(env, env::LOG_LEVEL)?.or(log.level);
         if let Some(secs) = env_parse(env, env::HTTP_TIMEOUT_SECS, SECONDS)?.or(http.timeout_secs) {
-            config.http.timeout = Duration::from_secs(secs);
+            config.http.timeout = Duration::from_secs(secs.get());
         }
         if let Some(secs) =
             env_parse(env, env::HTTP_TRANSFER_TIMEOUT_SECS, SECONDS)?.or(http.transfer_timeout_secs)
         {
-            config.http.transfer_timeout = Duration::from_secs(secs);
+            config.http.transfer_timeout = Duration::from_secs(secs.get());
         }
         config.api_key = resolve_api_key(overrides.api_key, api_key, api_key_file, env)?;
         // Only the winning layer is validated, so a bad value a higher layer
         // overrides never fails the load.
         if let Some(url) = overrides.base_url {
             config.base_url = url;
-        } else if let Some(url) = env_non_empty(env, env::BASE_URL).or(base_url) {
+        } else if let Some(url) = non_empty_text(env, env::BASE_URL)?.or(base_url) {
             config.base_url = BaseUrl::parse(&url)?;
         }
         Ok((config, extension))
@@ -354,6 +369,11 @@ impl Config {
     }
 }
 
+/// Reads `key` as text, treating an empty value as unset.
+fn non_empty_text(env: &impl Env, key: &str) -> Result<Option<String>> {
+    Ok(env_text(env, key)?.filter(|value| !value.is_empty()))
+}
+
 /// Resolves the API key from the highest layer that supplies one.
 ///
 /// The order is the override, `PROFILARR_API_KEY`, `PROFILARR_API_KEY_FILE`,
@@ -362,15 +382,15 @@ impl Config {
 /// handing over to a lower one.
 fn resolve_api_key(
     override_key: Option<SecretString>,
-    file_key: Option<String>,
+    file_key: Option<SecretString>,
     file_key_path: Option<String>,
     env: &impl Env,
 ) -> Result<Option<SecretString>> {
-    let (key, source) = if let Some(key) = override_key {
+    let (key, layer) = if let Some(key) = override_key {
         (key, "--api-key")
-    } else if let Some(key) = env.get(env::API_KEY) {
+    } else if let Some(key) = env_text(env, env::API_KEY)? {
         (SecretString::from(key), env::API_KEY)
-    } else if let Some(path) = env.get(env::API_KEY_FILE) {
+    } else if let Some(path) = env_text(env, env::API_KEY_FILE)? {
         (
             read_secret_file(env::API_KEY_FILE, path)?,
             env::API_KEY_FILE,
@@ -378,13 +398,13 @@ fn resolve_api_key(
     } else {
         match (file_key, file_key_path) {
             (Some(_), Some(_)) => return Err(Error::Config(ConfigError::ApiKeySourceConflict)),
-            (Some(key), None) => (SecretString::from(key), "api_key"),
+            (Some(key), None) => (key, "api_key"),
             (None, Some(path)) => (read_secret_file("api_key_file", path)?, "api_key_file"),
             (None, None) => return Ok(None),
         }
     };
     if key.expose_secret().trim().is_empty() {
-        return Err(Error::Config(ConfigError::EmptyApiKey { source }));
+        return Err(Error::Config(ConfigError::EmptyApiKey { layer }));
     }
     Ok(Some(key))
 }
@@ -407,14 +427,10 @@ fn default_config_path(config_dir: Option<PathBuf>, home_dir: Option<PathBuf>) -
 /// a bad extension value.
 fn parse_config_document<X: DeserializeOwned>(path: &Path, text: &str) -> Result<(ConfigFile, X)> {
     let parse_error = |error: &toml::de::Error| {
-        let (line, column) = error
-            .span()
-            .map_or((0, 0), |span| line_and_column(text, span.start));
         Error::Config(ConfigError::Parse {
             path: path.to_path_buf(),
-            line,
-            column,
-            message: mask_quoted_values(error.message()),
+            position: error.span().map(|span| line_and_column(text, span.start)),
+            message: publishable(error.message()),
         })
     };
     let table = toml::de::DeTable::parse(text).map_err(|error| parse_error(&error))?;
@@ -433,6 +449,17 @@ fn line_and_column(text: &str, offset: usize) -> (usize, usize) {
     let line = before.split('\n').count();
     let current_line = before.rsplit('\n').next().unwrap_or(before);
     (line, current_line.chars().count().saturating_add(1))
+}
+
+/// Returns a parser message that is safe to show: an unknown key is named,
+/// since that message quotes only key names, and every other quoted text is
+/// masked.
+fn publishable(message: &str) -> String {
+    if message.starts_with("unknown field `") {
+        message.to_string()
+    } else {
+        mask_quoted_values(message)
+    }
 }
 
 /// Replaces the content of every `"..."` and `` `...` `` span with `********`.
@@ -474,7 +501,7 @@ fn read_resolved_config(
     let Some((path, path_source)) = resolved else {
         return Ok(None);
     };
-    let named_by = match path_source {
+    let var = match path_source {
         // Any failed lookup at a default location, such as permission denied or
         // a symlink loop, means there is no file.
         ConfigPathSource::Default if !path.exists() => return Ok(None),
@@ -484,8 +511,8 @@ fn read_resolved_config(
                 Err(source) => Err(Error::Config(ConfigError::Read { path, source })),
             };
         }
-        ConfigPathSource::Explicit => "",
-        ConfigPathSource::Env => " set by PROFILARR_CONFIG",
+        ConfigPathSource::Explicit => None,
+        ConfigPathSource::Env => Some(env::CONFIG),
     };
     match std::fs::read_to_string(&path) {
         Ok(text) => Ok(Some((path, text))),
@@ -496,7 +523,7 @@ fn read_resolved_config(
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
             ) =>
         {
-            Err(Error::Config(ConfigError::FileNotFound { path, named_by }))
+            Err(Error::Config(ConfigError::FileNotFound { path, var }))
         }
         Err(source) => Err(Error::Config(ConfigError::Read { path, source })),
     }
@@ -516,9 +543,11 @@ fn read_secret_file(var: &'static str, path: String) -> Result<SecretString> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+    use std::fmt::Write as _;
+
     use super::*;
     use crate::env::MapEnv;
-    use std::fmt::Write as _;
 
     /// Writes `text` as `config.toml` in `directory` and returns its path.
     fn write_config(directory: &tempfile::TempDir, text: &str) -> PathBuf {
@@ -675,10 +704,10 @@ mod tests {
                     layers = layers.set(Layer::Env, "valid-key");
                 }
                 let error = layers.load(&directory).unwrap_err();
-                let Error::Config(ConfigError::EmptyApiKey { source }) = error else {
+                let Error::Config(ConfigError::EmptyApiKey { layer: named }) = error else {
                     panic!("{layer:?} {blank:?}: {error:?}");
                 };
-                assert_eq!(source, layer.name(), "{blank:?}");
+                assert_eq!(named, layer.name(), "{blank:?}");
             }
         }
     }
@@ -725,15 +754,12 @@ mod tests {
         let env = MapEnv::new().with("PROFILARR_API_KEY_FILE", "/nonexistent/k");
         let error = failing_config("", &env);
         let message = error.to_string();
-        assert!(
-            matches!(
-                error,
-                Error::Config(ConfigError::SecretFile {
-                    var: "PROFILARR_API_KEY_FILE",
-                    ..
-                })
-            ),
-            "{error:?}"
+        assert_matches!(
+            error,
+            Error::Config(ConfigError::SecretFile {
+                var: "PROFILARR_API_KEY_FILE",
+                ..
+            })
         );
         assert!(message.contains("PROFILARR_API_KEY_FILE"), "{message}");
         assert!(message.contains("/nonexistent/k"), "{message}");
@@ -742,10 +768,7 @@ mod tests {
     #[test]
     fn toml_value_and_file_conflict_errors() {
         let error = failing_config("api_key = 'a'\napi_key_file = 'b'", &MapEnv::new());
-        assert!(
-            matches!(error, Error::Config(ConfigError::ApiKeySourceConflict)),
-            "{error:?}"
-        );
+        assert_matches!(error, Error::Config(ConfigError::ApiKeySourceConflict));
     }
 
     /// Renders an error and its source chain the way `{:#}` chain printers do.
@@ -775,7 +798,11 @@ mod tests {
             let path = write_config(&directory, text);
             let error = Config::load_with_env(at(&path), &MapEnv::new()).unwrap_err();
             let rendered = format!("{:#}", DisplayChain(&error));
-            let Error::Config(ConfigError::Parse { line, .. }) = &error else {
+            let Error::Config(ConfigError::Parse {
+                position: Some((line, _column)),
+                ..
+            }) = &error
+            else {
                 panic!("{text:?}: {error:?}");
             };
             assert_eq!(*line, 2, "{rendered}");
@@ -789,10 +816,94 @@ mod tests {
     #[test]
     fn type_error_reports_its_line_and_column() {
         let error = failing_config("[http]\n\ntimeout_secs = \"x\"\n", &MapEnv::new());
-        let Error::Config(ConfigError::Parse { line, column, .. }) = error else {
+        let Error::Config(ConfigError::Parse { position, .. }) = error else {
             panic!("{error:?}");
         };
-        assert_eq!((line, column), (3, 16));
+        assert_eq!(position, Some((3, 16)));
+    }
+
+    #[test]
+    fn a_zero_timeout_in_the_file_is_an_error_with_its_place() {
+        for key in ["timeout_secs", "transfer_timeout_secs"] {
+            let error = failing_config(&format!("[http]\n{key} = 0\n"), &MapEnv::new());
+            let Error::Config(ConfigError::Parse {
+                position: Some((line, _column)),
+                ..
+            }) = error
+            else {
+                panic!("{key}: {error:?}");
+            };
+            assert_eq!(line, 2, "{key}");
+        }
+    }
+
+    /// An environment holding `PROFILARR_*` variables that are not UTF-8.
+    struct NotUnicode(&'static str);
+
+    impl Env for NotUnicode {
+        fn get(&self, _key: &str) -> Option<String> {
+            None
+        }
+
+        fn is_not_unicode(&self, key: &str) -> bool {
+            key == self.0
+        }
+    }
+
+    #[test]
+    fn a_config_path_variable_that_is_not_utf_8_is_an_error_unless_a_path_is_given() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = write_config(&directory, "");
+        let env = NotUnicode(env::CONFIG);
+        let error = Config::load_with_env(ConfigOverrides::default(), &env).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "invalid PROFILARR_CONFIG: expected UTF-8 text"
+        );
+        Config::load_with_env(at(&path), &env).unwrap();
+    }
+
+    #[test]
+    fn a_variable_that_is_not_utf_8_is_an_error_naming_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = write_config(&directory, "");
+        for var in [
+            env::BASE_URL,
+            env::API_KEY,
+            env::API_KEY_FILE,
+            env::LOG_LEVEL,
+            env::HTTP_TIMEOUT_SECS,
+            env::HTTP_TRANSFER_TIMEOUT_SECS,
+        ] {
+            let error = Config::load_with_env(at(&path), &NotUnicode(var)).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("invalid {var}: expected UTF-8 text")
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_key_in_a_core_table_is_named_with_its_place() {
+        for (text, key) in [
+            ("[http]\ntimeout_sec = 5\n", "timeout_sec"),
+            ("[log]\nlevels = \"debug\"\n", "levels"),
+        ] {
+            let message = failing_config(text, &MapEnv::new()).to_string();
+            assert!(
+                message.contains(&format!("line 2, column 1: unknown field `{key}`")),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_names_outside_the_core_tables_are_ignored() {
+        let config = load(
+            "basee_url = \"x\"\n[htp]\ntimeout_secs = 5\n[http]\ntimeout_secs = 7\n",
+            &MapEnv::new(),
+        );
+        assert_eq!(config.http.timeout, Duration::from_secs(7));
     }
 
     #[test]
@@ -826,7 +937,7 @@ mod tests {
     #[test]
     fn invalid_timeout_env_names_the_variable_but_not_the_value() {
         for var in [env::HTTP_TIMEOUT_SECS, env::HTTP_TRANSFER_TIMEOUT_SECS] {
-            for raw in ["abc", "-1", "1.5"] {
+            for raw in ["abc", "-1", "1.5", "0"] {
                 let error = failing_config("", &MapEnv::new().with(var, raw));
                 let message = error.to_string();
                 let Error::Config(ConfigError::InvalidEnv { var: reported, .. }) = &error else {
@@ -835,7 +946,7 @@ mod tests {
                 assert_eq!(reported, var);
                 assert_eq!(
                     message,
-                    format!("invalid {var}: expected a whole number of seconds")
+                    format!("invalid {var}: expected a whole number of seconds above zero")
                 );
                 assert!(!message.contains(raw), "{message}");
             }
@@ -868,10 +979,7 @@ mod tests {
     fn loaded_invalid_api_key_is_structured() {
         let config = load("", &MapEnv::new().with("PROFILARR_API_KEY", "invalid\nkey"));
         let error = crate::ProfilarrClient::from_config(&config).err().unwrap();
-        assert!(matches!(
-            error,
-            Error::Config(ConfigError::InvalidApiKey { .. })
-        ));
+        assert_matches!(error, Error::Config(ConfigError::InvalidApiKey { .. }));
     }
 
     #[test]
@@ -929,10 +1037,10 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let missing = directory.path().join("typo.toml");
         let err = Config::load_with_env(at(&missing), &MapEnv::new()).unwrap_err();
-        assert!(matches!(
+        assert_matches!(
             &err,
-            Error::Config(ConfigError::FileNotFound { named_by: "", .. })
-        ));
+            Error::Config(ConfigError::FileNotFound { var: None, .. })
+        );
         assert_eq!(
             err.to_string(),
             format!("config file {} does not exist", missing.display())
@@ -958,10 +1066,7 @@ mod tests {
         let missing = directory.path().join("typo.toml");
         let env = MapEnv::new().with("PROFILARR_CONFIG", missing.to_string_lossy().into_owned());
         let err = Config::load_with_env(ConfigOverrides::default(), &env).unwrap_err();
-        assert!(matches!(
-            &err,
-            Error::Config(ConfigError::FileNotFound { .. })
-        ));
+        assert_matches!(&err, Error::Config(ConfigError::FileNotFound { .. }));
         assert_eq!(
             err.to_string(),
             format!(
@@ -995,10 +1100,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let missing = write_config(&directory, "").join("x.toml");
         let err = Config::load_with_env(at(&missing), &MapEnv::new()).unwrap_err();
-        assert!(matches!(
-            &err,
-            Error::Config(ConfigError::FileNotFound { .. })
-        ));
+        assert_matches!(&err, Error::Config(ConfigError::FileNotFound { .. }));
         assert!(err.to_string().contains(&missing.display().to_string()));
     }
 
@@ -1102,10 +1204,7 @@ mod tests {
     fn unreadable_explicit_config_file_keeps_io_error() {
         let directory = tempfile::tempdir().unwrap();
         let err = Config::load_with_env(at(directory.path()), &MapEnv::new()).unwrap_err();
-        assert!(
-            matches!(err, Error::Config(ConfigError::Read { .. })),
-            "got {err:?}"
-        );
+        assert_matches!(err, Error::Config(ConfigError::Read { .. }));
     }
 
     #[test]
@@ -1164,7 +1263,7 @@ mod tests {
         let err = result.unwrap_err();
         let Error::Config(ConfigError::Parse {
             path: reported,
-            line: 2,
+            position: Some((2, _column)),
             ..
         }) = err
         else {

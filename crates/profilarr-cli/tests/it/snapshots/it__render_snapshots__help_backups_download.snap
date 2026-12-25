@@ -2,7 +2,7 @@
 source: crates/profilarr-cli/tests/it/render_snapshots.rs
 expression: "snapshot_text(&leaf, &ran.out)"
 ---
-Download a sanitized backup archive atomically. The archive streams into a temporary file beside the destination, which replaces the destination only once complete; an existing destination is kept unless forced.
+Download a sanitized backup archive atomically. The archive streams into a temporary file beside the destination, which replaces the destination only once complete; an existing destination is kept unless forced, and Ctrl-C removes the partial file. On Unix only its owner can read the saved file (mode 0600).
 
 Usage: profilarr backups download [OPTIONS] <FILENAME>
 
@@ -12,7 +12,7 @@ Arguments:
 
 Options:
       --dest <DEST>
-          Destination path; defaults to the server-side filename
+          Destination file, or a directory to save into under the server-side filename [default: the current directory]
 
       --force
           Atomically replace an existing destination
@@ -54,4 +54,5 @@ Global options:
 Examples:
   profilarr backups download backup-2026-07-21-120000.tar.gz
   profilarr backups download backup-2026-07-21-120000.tar.gz --dest latest.tar.gz --force
+  profilarr backups download backup-2026-07-21-120000.tar.gz --dest ~/backups
 ␄

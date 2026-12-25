@@ -28,7 +28,9 @@ const TOO_LARGE: &str = "response_too_large";
 /// serialize.
 fn serialized_len(value: &impl serde::Serialize) -> Option<usize> {
     let mut count = ByteCount::default();
-    serde_json::to_writer(&mut count, value).ok()?;
+    serde_json::to_writer(&mut count, value)
+        .inspect_err(|error| tracing::warn!(%error, "a tool result does not serialize"))
+        .ok()?;
     Some(count.0)
 }
 

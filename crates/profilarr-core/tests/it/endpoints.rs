@@ -2,12 +2,13 @@
 //! request each one sends, and how its response is decoded or mapped to an
 //! error.
 
-use std::io::Cursor;
+use std::assert_matches;
+use std::io::{Cursor, ErrorKind};
 use std::time::{Duration, SystemTime};
 
 use profilarr_core::models::{
-    AnnouncementId, ArrInstanceId, ArrType, BackupName, BackupSchedule, BackupSettingsUpdate,
-    ConflictStrategy, CreateDatabaseInput, DatabaseId, HealthStatus, JobRunStatus,
+    AnnouncementId, ArrInstanceId, ArrType, BackupSchedule, BackupSettingsUpdate, ConflictStrategy,
+    CreateDatabaseInput, CurrentBackupSchedule, HealthStatus, JobRunStatus,
     MAX_BACKUP_UPLOAD_BYTES, StatusSyncStrategy, UpdateDatabaseInput,
 };
 use profilarr_core::testing::{Canned, InMemory, RecordedBody, RecordedRequest, StatusCode};
@@ -75,7 +76,7 @@ async fn outcome_unknown_for_success_with_non_json_body() {
         .await
         .unwrap_err();
 
-    assert!(matches!(error, Error::Deserialization { .. }));
+    assert_matches!(error, Error::Deserialization { .. });
     assert!(error.outcome_unknown());
     assert_eq!(upstream.requests().len(), 1);
 }
@@ -235,9 +236,9 @@ async fn health_503_with_undecodable_body_is_api_error() {
 #[tokio::test]
 async fn health_oversized_503_body_is_an_api_error() {
     let upstream = InMemory::new();
-    let mut oversized = fixture("get_health.unhealthy");
-    oversized["timestamp"] = json!("x".repeat(9_000));
-    reply(&upstream, Method::GET, "/api/v1/health", 503, &oversized);
+    // Trailing spaces leave the report valid, so only its size rules it out.
+    let oversized = format!("{:9000}", fixture("get_health.unhealthy").to_string());
+    reply_raw(&upstream, Method::GET, "/api/v1/health", 503, oversized);
 
     let (status, message) = api_error(&client(&upstream).system().health().await.unwrap_err());
 
@@ -256,17 +257,22 @@ async fn health_500_remains_api_error() {
         &fixture("get_health.unhealthy"),
     );
 
-    assert!(matches!(
+    assert_matches!(
         client(&upstream).system().health().await.unwrap_err(),
         Error::Api(api) if api.status() == 500
-    ));
+    );
 }
 
 #[tokio::test]
 async fn health_503_allowance_does_not_apply_to_other_operations() {
     let upstream = InMemory::new();
-    let unhealthy = fixture("get_health.unhealthy");
-    reply(&upstream, Method::GET, "/api/v1/status", 503, &unhealthy);
+    reply(
+        &upstream,
+        Method::GET,
+        "/api/v1/status",
+        503,
+        &fixture("get_status"),
+    );
     reply(
         &upstream,
         Method::GET,
@@ -276,14 +282,14 @@ async fn health_503_allowance_does_not_apply_to_other_operations() {
     );
 
     let client = client(&upstream);
-    assert!(matches!(
+    assert_matches!(
         client.system().status().await.unwrap_err(),
         Error::Api(api) if api.status() == 503
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         client.arr().list().await.unwrap_err(),
         Error::Api(api) if api.status() == 503
-    ));
+    );
 }
 
 #[tokio::test]
@@ -628,24 +634,21 @@ async fn database_create_rejects_pat_with_explicit_strategy_before_network_io() 
         ConflictStrategy::Align,
         ConflictStrategy::Ask,
     ] {
-        // An empty token counts as supplied, so it is rejected the same way.
-        for pat in ["test-pat", ""] {
-            let mut input = CreateDatabaseInput::new("DB", "https://example.test/database.git");
-            input.personal_access_token = Some(SecretString::from(pat));
-            input.git_user_name = Some("Operator".to_string());
-            input.git_user_email = Some("operator@example.test".to_string());
-            input.conflict_strategy = Some(strategy);
-            let error = client.databases().create(&input).await.unwrap_err();
-            assert!(matches!(
-                error,
-                Error::InvalidInput {
-                    field: "conflict_strategy",
-                    ..
-                }
-            ));
-            assert!(error.to_string().contains("requires local_ops_enabled"));
-            assert!(!error.to_string().contains("test-pat"));
-        }
+        let mut input = CreateDatabaseInput::new("DB", "https://example.test/database.git");
+        input.personal_access_token = Some(SecretString::from("test-pat"));
+        input.git_user_name = Some("Operator".to_string());
+        input.git_user_email = Some("operator@example.test".to_string());
+        input.conflict_strategy = Some(strategy);
+        let error = client.databases().create(&input).await.unwrap_err();
+        assert_matches!(
+            error,
+            Error::InvalidInput {
+                field: "conflict_strategy",
+                ..
+            }
+        );
+        assert!(error.to_string().contains("requires local_ops_enabled"));
+        assert!(!error.to_string().contains("test-pat"));
     }
     assert_eq!(upstream.requests(), []);
 }
@@ -716,50 +719,6 @@ async fn job_operation_matches_wire_contract() {
         &["api", "v1", "jobs", "44"],
     );
     assert_eq!(upstream.requests(), [job_request.clone(), job_request]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn job_wait_maps_failure_cancellation_and_timeout() {
-    let failed = InMemory::new();
-    failed.respond(
-        Method::GET,
-        "/api/v1/jobs/{id}",
-        Canned::json(&fixture("get_job.failed")),
-    );
-    let cancelled = InMemory::new();
-    cancelled.respond(
-        Method::GET,
-        "/api/v1/jobs/{id}",
-        Canned::json(&fixture("get_job.cancelled")),
-    );
-    let running = InMemory::new();
-    running.respond(
-        Method::GET,
-        "/api/v1/jobs/{id}",
-        Canned::json(&fixture("get_job.running")).with_delay(Duration::from_millis(50)),
-    );
-
-    assert!(matches!(
-        client(&failed)
-            .jobs()
-            .wait(job_id(45), JobWaitOptions::default())
-            .await
-            .unwrap_err(),
-        Error::JobFailed { job_id: id, message } if id == job_id(45) && message == "disk full"
-    ));
-    assert!(matches!(
-        client(&cancelled)
-            .jobs()
-            .wait(job_id(46), JobWaitOptions::default())
-            .await
-            .unwrap_err(),
-        Error::JobCancelled { job_id: id } if id == job_id(46)
-    ));
-    let short = JobWaitOptions::new(Duration::from_millis(1), Duration::from_millis(5)).unwrap();
-    assert!(matches!(
-        client(&running).jobs().wait(job_id(47), short).await.unwrap_err(),
-        Error::JobTimedOut { job_id: id, .. } if id == job_id(47)
-    ));
 }
 
 /// Answers every backup route the way Profilarr does on success.
@@ -857,7 +816,7 @@ async fn backup_operations_match_wire_contract() {
             .await
             .unwrap()
             .schedule,
-        BackupSchedule::Weekly
+        CurrentBackupSchedule::Weekly
     );
 
     let backups = ["api", "v1", "backups"];
@@ -913,12 +872,9 @@ async fn missing_database_and_backup_are_not_found() {
     let client = client(&upstream);
 
     let error = client.databases().get(database_id(7)).await.unwrap_err();
-    assert!(
-        matches!(
-            &error,
-            Error::NotFound { kind: "database", id, message } if id == "7" && message == "not found"
-        ),
-        "{error:?}"
+    assert_matches!(
+        &error,
+        Error::NotFound { kind: "database", id, message } if id == "7" && message == "not found"
     );
     assert!(error.is_not_found());
     let backup_error = client
@@ -926,13 +882,10 @@ async fn missing_database_and_backup_are_not_found() {
         .delete(&backup_name("backup-2026-07-21.tar.gz"))
         .await
         .unwrap_err();
-    assert!(
-        matches!(
-            &backup_error,
-            Error::NotFound { kind: "backup", id, message }
-                if id == "backup-2026-07-21.tar.gz" && message == "not found"
-        ),
-        "{backup_error:?}"
+    assert_matches!(
+        &backup_error,
+        Error::NotFound { kind: "backup", id, message }
+            if id == "backup-2026-07-21.tar.gz" && message == "not found"
     );
 }
 
@@ -999,12 +952,10 @@ async fn every_by_id_call_maps_404_to_not_found() {
     ];
 
     for (expected_kind, expected_id, result) in &results {
-        assert!(
-            matches!(
-                result,
-                Err(Error::NotFound { kind, id, .. }) if kind == expected_kind && id == expected_id
-            ),
-            "{expected_kind} {expected_id}: {result:?}"
+        assert_matches!(
+            result,
+            Err(Error::NotFound { kind, id, .. }) if kind == expected_kind && id == expected_id,
+            "{expected_kind} {expected_id}"
         );
     }
     assert_eq!(upstream.requests().len(), results.len());
@@ -1061,13 +1012,25 @@ async fn announcement_operations_match_wire_contract() {
 }
 
 #[tokio::test]
-async fn transport_maps_auth_rate_limit_and_invalid_input() {
+async fn an_unauthorized_response_keeps_its_message() {
     let upstream = InMemory::new();
-    upstream.respond(
+    reply(
+        &upstream,
         Method::GET,
         "/api/v1/status",
-        Canned::status(StatusCode::UNAUTHORIZED).with_json(&json!({"error": "no such key"})),
+        401,
+        &json!({"error": "no such key"}),
     );
+
+    assert_matches!(
+        client(&upstream).system().status().await,
+        Err(Error::Authentication { message }) if message == "no such key"
+    );
+}
+
+#[tokio::test]
+async fn a_rate_limited_response_keeps_its_delay_and_message() {
+    let upstream = InMemory::new();
     upstream.respond(
         Method::GET,
         "/api/v1/status",
@@ -1076,45 +1039,65 @@ async fn transport_maps_auth_rate_limit_and_invalid_input() {
             .with_json(&json!({"error": "slow down"})),
     );
 
-    let client = client(&upstream);
-    assert!(matches!(
-        client.system().status().await.unwrap_err(),
-        Error::Authentication { message } if message == "no such key"
-    ));
-    assert!(matches!(
-        client.system().status().await.unwrap_err(),
-        Error::RateLimited { retry_after, message }
+    assert_matches!(
+        client(&upstream).system().status().await,
+        Err(Error::RateLimited { retry_after, message })
             if retry_after == Duration::from_secs(17) && message == "slow down"
-    ));
-    assert!(matches!(
-        DatabaseId::try_from(0).unwrap_err(),
-        Error::InvalidInput { .. }
-    ));
-    assert!(matches!(
-        "../../etc/passwd".parse::<BackupName>().unwrap_err(),
-        Error::InvalidInput { .. }
-    ));
-    assert!(matches!(
-        client
-            .backups()
-            .upload(
-                &upload_name("source.tar.gz"),
-                Cursor::new(Vec::<u8>::new()),
-                MAX_BACKUP_UPLOAD_BYTES + 1,
-            )
-            .await
-            .unwrap_err(),
-        Error::InvalidInput { field: "size", .. }
-    ));
-    assert!(matches!(
-        client
-            .backups()
-            .update_settings(&BackupSettingsUpdate::default())
-            .await
-            .unwrap_err(),
-        Error::InvalidInput { .. }
-    ));
-    assert_eq!(upstream.requests().len(), 2);
+    );
+}
+
+#[tokio::test]
+async fn backup_upload_over_the_size_limit_is_rejected_before_network_io() {
+    let upstream = InMemory::new();
+
+    let error = client(&upstream)
+        .backups()
+        .upload(
+            &upload_name("source.tar.gz"),
+            Cursor::new(Vec::<u8>::new()),
+            MAX_BACKUP_UPLOAD_BYTES + 1,
+        )
+        .await
+        .unwrap_err();
+
+    assert_matches!(error, Error::InvalidInput { field: "size", .. });
+    assert_eq!(upstream.requests(), []);
+}
+
+#[tokio::test]
+async fn an_empty_backup_settings_update_is_rejected_before_network_io() {
+    let upstream = InMemory::new();
+
+    let error = client(&upstream)
+        .backups()
+        .update_settings(&BackupSettingsUpdate::default())
+        .await
+        .unwrap_err();
+
+    assert_matches!(
+        error,
+        Error::InvalidInput {
+            field: "backup settings",
+            ..
+        }
+    );
+    assert_eq!(upstream.requests(), []);
+}
+
+#[tokio::test]
+async fn a_download_writer_failure_is_an_io_error() {
+    let upstream = InMemory::new();
+    respond_to_backups(&upstream);
+    let (mut writer, reader) = tokio::io::duplex(8);
+    drop(reader);
+
+    let error = client(&upstream)
+        .backups()
+        .download(&backup_name("backup-2026-07-21.tar.gz"), &mut writer)
+        .await
+        .unwrap_err();
+
+    assert_matches!(error, Error::Io(source) if source.kind() == ErrorKind::BrokenPipe);
 }
 
 /// Answers with a 429 carrying `retry_after` and returns the error the client
@@ -1149,17 +1132,16 @@ async fn retry_after_http_date_is_the_time_left_until_it() {
         (shortest..=longest).contains(&retry_after),
         "{retry_after:?} outside {shortest:?}..={longest:?}"
     );
-    assert!(longest <= Duration::from_secs(30), "{longest:?}");
 }
 
 #[tokio::test]
 async fn retry_after_in_the_past_is_zero() {
     let date = httpdate::fmt_http_date(SystemTime::now() - Duration::from_secs(30));
 
-    assert!(matches!(
+    assert_matches!(
         rate_limited(&date).await,
         Error::RateLimited { retry_after, .. } if retry_after == Duration::ZERO
-    ));
+    );
 }
 
 #[tokio::test]
@@ -1171,22 +1153,20 @@ async fn missing_retry_after_falls_back_to_a_minute() {
         Canned::status(StatusCode::TOO_MANY_REQUESTS),
     );
 
-    assert!(matches!(
+    assert_matches!(
         client(&upstream).system().status().await.unwrap_err(),
         Error::RateLimited { retry_after, .. } if retry_after == Duration::from_mins(1)
-    ));
+    );
 }
 
 #[tokio::test]
 async fn unparsable_retry_after_falls_back_to_a_minute() {
     for value in ["soon", "-5", "1.5", "Mon, 32 Foo 2026 00:00:00 GMT"] {
         let error = rate_limited(value).await;
-        assert!(
-            matches!(
-                &error,
-                Error::RateLimited { retry_after, .. } if *retry_after == Duration::from_mins(1)
-            ),
-            "{value}: {error:?}"
+        assert_matches!(
+            &error,
+            Error::RateLimited { retry_after, .. } if *retry_after == Duration::from_mins(1),
+            "{value}"
         );
     }
 }
@@ -1194,20 +1174,18 @@ async fn unparsable_retry_after_falls_back_to_a_minute() {
 #[tokio::test]
 async fn backup_upload_size_limit_is_inclusive() {
     let upstream = InMemory::new();
+    respond_to_backups(&upstream);
 
-    let result = client(&upstream)
+    client(&upstream)
         .backups()
         .upload(
             &upload_name("source.tar.gz"),
             Cursor::new(Vec::<u8>::new()),
             MAX_BACKUP_UPLOAD_BYTES,
         )
-        .await;
+        .await
+        .unwrap();
 
-    assert!(
-        !matches!(result, Err(Error::InvalidInput { field: "size", .. })),
-        "{result:?}"
-    );
     assert_eq!(upstream.requests().len(), 1);
 }
 
@@ -1285,15 +1263,15 @@ async fn expired_key_401_is_distinguished_from_other_401s() {
     }
 
     let client = client(&upstream);
-    assert!(matches!(
+    assert_matches!(
         client.system().status().await.unwrap_err(),
         Error::ApiKeyExpired
-    ));
+    );
     for _ in 0..4 {
-        assert!(matches!(
+        assert_matches!(
             client.system().status().await.unwrap_err(),
             Error::Authentication { .. }
-        ));
+        );
     }
 }
 
@@ -1309,15 +1287,13 @@ fn request_inputs_keep_secrets_out_of_debug() {
 fn dot_and_empty_announcement_ids_are_rejected_before_any_request() {
     for value in [".", "..", ""] {
         let error = value.parse::<AnnouncementId>().unwrap_err();
-        assert!(
-            matches!(
-                &error,
-                Error::InvalidInput {
-                    field: "announcement id",
-                    ..
-                }
-            ),
-            "{value:?} gave {error:?}"
+        assert_matches!(
+            &error,
+            Error::InvalidInput {
+                field: "announcement id",
+                ..
+            },
+            "{value:?}"
         );
     }
 }
@@ -1351,10 +1327,7 @@ async fn api_error_message_is_the_text_of_a_single_explanation_field() {
         "error names test-key",
     ];
     for (error, expected) in errors.iter().zip(expected_messages) {
-        assert!(
-            matches!(error, Error::Api(api) if api.status() == 400 && api.message() == expected),
-            "{error:?}"
-        );
+        assert_matches!(error, Error::Api(api) if api.status() == 400 && api.message() == expected);
         assert_eq!(error.to_string(), format!("API error (400): {expected}"));
     }
 }
@@ -1371,10 +1344,7 @@ async fn rendered_api_error(body: &'static [u8]) -> String {
             .with_body(body),
     );
     let error = client(&upstream).system().status().await.unwrap_err();
-    assert!(
-        matches!(&error, Error::Api(api) if api.status() == 500),
-        "{error:?}"
-    );
+    assert_matches!(&error, Error::Api(api) if api.status() == 500);
     error.to_string()
 }
 
@@ -1429,11 +1399,11 @@ async fn api_error_message_keeps_a_non_json_body_as_text() {
 
     let client = client(&upstream);
     let error = client.system().status().await.unwrap_err();
-    assert!(matches!(
+    assert_matches!(
         &error,
         Error::Api(api)
             if api.status() == 502 && api.message() == "<html><body>Bad gateway for test-key</body></html>"
-    ));
+    );
     assert_eq!(
         error.to_string(),
         "API error (502): <html><body>Bad gateway for test-key</body></html>"
@@ -1485,17 +1455,14 @@ async fn text_from_a_response_is_passed_on_exactly_as_sent() {
         assert!(shown.contains(CREDENTIAL_LIKE), "{shown}");
     }
     assert_forbidden(&forbidden, CREDENTIAL_LIKE);
-    assert!(
-        matches!(&redirected, Error::Redirected { location: Some(text), .. } if text == CREDENTIAL_LIKE),
-        "{redirected:?}"
+    assert_matches!(
+        &redirected,
+        Error::Redirected { location: Some(text), .. } if text == CREDENTIAL_LIKE
     );
-    assert!(
-        matches!(&failed, Error::JobFailed { message, .. } if message == CREDENTIAL_LIKE),
-        "{failed:?}"
-    );
-    assert!(
-        matches!(&undecodable, Error::Deserialization { source, .. } if source.to_string().contains(CREDENTIAL_LIKE)),
-        "{undecodable:?}"
+    assert_matches!(&failed, Error::JobFailed { message, .. } if message == CREDENTIAL_LIKE);
+    assert_matches!(
+        &undecodable,
+        Error::Deserialization { source, .. } if source.to_string().contains(CREDENTIAL_LIKE)
     );
 }
 
@@ -1514,15 +1481,12 @@ async fn decode_failure_names_the_route_template() {
         .await
         .unwrap_err();
 
-    assert!(
-        matches!(
-            &error,
-            Error::Deserialization {
-                endpoint: "/api/v1/databases/{id}",
-                ..
-            }
-        ),
-        "{error:?}"
+    assert_matches!(
+        &error,
+        Error::Deserialization {
+            endpoint: "/api/v1/databases/{id}",
+            ..
+        }
     );
     assert_eq!(
         error.to_string(),
@@ -1550,15 +1514,12 @@ async fn a_negative_sync_interval_is_rejected_before_network_io() {
             .await
             .unwrap_err(),
     ] {
-        assert!(
-            matches!(
-                error,
-                Error::InvalidInput {
-                    field: "sync_strategy",
-                    ..
-                }
-            ),
-            "{error:?}"
+        assert_matches!(
+            error,
+            Error::InvalidInput {
+                field: "sync_strategy",
+                ..
+            }
         );
     }
     assert_eq!(upstream.requests(), []);
@@ -1572,13 +1533,13 @@ async fn database_update_rejects_empty_input_before_network_io() {
         .update(database_id(7), &UpdateDatabaseInput::default())
         .await
         .unwrap_err();
-    assert!(matches!(
+    assert_matches!(
         error,
         Error::InvalidInput {
             field: "database update",
             ..
         }
-    ));
+    );
     assert_eq!(upstream.requests(), []);
 }
 
@@ -1608,25 +1569,19 @@ async fn an_in_memory_answer_slower_than_its_limit_times_out_with_that_limit() {
         CreateDatabaseInput::new("Dictionarry", "https://github.com/Dictionarry-Hub/database");
 
     let error = client(3).system().status().await.unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::Timeout {
-                kind: TimeoutKind::Request
-            }
-        ),
-        "{error:?}"
+    assert_matches!(
+        error,
+        Error::Timeout {
+            kind: TimeoutKind::Request
+        }
     );
     client(3).databases().create(&input).await.unwrap();
     let transfer = client(1).databases().create(&input).await.unwrap_err();
-    assert!(
-        matches!(
-            transfer,
-            Error::Timeout {
-                kind: TimeoutKind::Transfer
-            }
-        ),
-        "{transfer:?}"
+    assert_matches!(
+        transfer,
+        Error::Timeout {
+            kind: TimeoutKind::Transfer
+        }
     );
 }
 

@@ -11,15 +11,17 @@
 //! - [`Backups`] manages backup archives and automatic-backup settings.
 //! - [`Announcements`] reads bulletin announcements.
 //!
-//! A client built without an API key can still check health; every other
-//! operation then returns [`Error::MissingApiKey`](crate::Error::MissingApiKey) without sending a request.
-//! [`ProfilarrClient::request`] reaches routes that have no typed method.
+//! A client built without an API key can still check health; every other typed
+//! operation then returns [`Error::MissingApiKey`] without sending a request.
+//! [`ProfilarrClient::request`] reaches routes that have no typed method, and
+//! sends its request without a key too.
 //!
 //! No request this crate sends follows redirects, because reqwest would
 //! forward the `X-Api-Key` header to the redirect target. A redirect
 //! to Profilarr's first-run setup page is reported as
 //! [`Error::SetupIncomplete`], and any other redirect as [`Error::Redirected`].
 //!
+//! [`Error::MissingApiKey`]: crate::Error::MissingApiKey
 //! [`Error::SetupIncomplete`]: crate::Error::SetupIncomplete
 //! [`Error::Redirected`]: crate::Error::Redirected
 //!

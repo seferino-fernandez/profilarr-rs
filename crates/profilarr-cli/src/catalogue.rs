@@ -5,10 +5,10 @@ use std::future::Future;
 use std::pin::Pin;
 
 use clap::{ArgMatches, Args, Command, FromArgMatches};
-use profilarr_catalog::cli::{CliOperation, GROUPS, Report, Touched};
+use profilarr_catalog::cli::{CliOperation, GROUPS, Report, Touched, ctrl_c};
 use profilarr_catalog::{Operation, Policy, Visitor, visit};
-use profilarr_core::ProfilarrClient;
 use profilarr_core::models::DatabaseId;
+use profilarr_core::{Error, ProfilarrClient};
 
 use crate::error::CliError;
 use crate::outcome::Outcome;
@@ -54,7 +54,7 @@ impl<O: CliOperation> Invocation for Parsed<O> {
     }
 
     fn check(&self) -> Result<(), CliError> {
-        Ok(O::check(&self.args)?)
+        Ok(O::check(&O::params(&self.args))?)
     }
 
     fn run<'a>(
@@ -93,8 +93,24 @@ async fn run<O: CliOperation>(
             let receipt = Receipt::ids(operation, Noun::JOB, [job_id.get()]);
             match wait {
                 Some(options) => {
-                    client.jobs().wait(job_id, options).await?;
-                    Ok(Outcome::receipt(receipt))
+                    let jobs = client.jobs();
+                    let waited = tokio::select! {
+                        biased;
+                        () = ctrl_c() => {
+                            return Ok(Outcome::receipt(receipt.queued())
+                                .failing(CliError::wait_interrupted(job_id)));
+                        }
+                        waited = jobs.wait(job_id, options) => waited,
+                    };
+                    match waited {
+                        Ok(_job) => Ok(Outcome::receipt(receipt)),
+                        Err(error @ (Error::JobFailed { .. } | Error::JobCancelled { .. })) => {
+                            Err(CliError::from(error))
+                        }
+                        // The wait ended, not the job.
+                        Err(error) => Ok(Outcome::receipt(receipt.queued())
+                            .failing(CliError::job_unsettled(job_id, &error))),
+                    }
                 }
                 None => {
                     Ok(Outcome::receipt(receipt.queued()).failing(CliError::job_queued(job_id)))
@@ -126,10 +142,6 @@ fn leaf<O: CliOperation>(name: &'static str) -> Command {
     let mut command = O::Args::augment_args(Command::new(name))
         .about(summary(O::SPEC.about))
         .long_about(O::SPEC.long_about);
-    let face = O::SPEC.adapters.cli();
-    if let Some(order) = face.display_order {
-        command = command.display_order(order);
-    }
     if let Some(examples) = O::EXAMPLES {
         command = command.after_long_help(examples);
     }

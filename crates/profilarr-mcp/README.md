@@ -56,15 +56,15 @@ open while polling. Use `profilarr backups upload|download` and
 List and get tools (`profilarr_list_*`, `profilarr_get_database`,
 `profilarr_get_job`, `profilarr_get_announcement` and `profilarr_get_status`)
 return a compact view of each model by default and the full model with
-`verbose: true`. A list result is `{ items, count }`; `page`, `page_size` and
-`total_records` are omitted because Profilarr's lists are unpaged. Every tool
+`verbose: true`. A list result is `{ items, count }`. Every tool
 advertises an output schema; a list or get tool's schema accepts the compact
 view or the full model. Input schemas stay within 4 KiB and output schemas
 within 8 KiB, and every object in them is closed.
 
 Identifiers and names are validated before any request: database and job IDs
 must be positive integers, an announcement ID one path segment, and a backup
-filename a single `backup-*.tar.gz` segment. `sync_strategy` must not be
+filename a single `backup-*.tar.gz` segment, both without control characters.
+A personal access token must not be blank, `sync_strategy` must not be
 negative and `retention_days` must be 1 to 365.
 
 ## Calls
@@ -75,19 +75,20 @@ tool does not declare is rejected; the arguments are decoded and validated;
 then a destructive tool is confirmed. Only then does the tool run. Its result
 is capped by `max_response_bytes`.
 
-Every failure is a tool result with `isError: true`, never a protocol error;
-only an unknown tool name is a protocol error. The text says what failed, with
-everything Profilarr said about it as it sent it; an error response over 8 KiB
-is cut there. When the request may have reached Profilarr
-without an answer (a timeout, or a response that could not be decoded), the
-text says to list before retrying; when a job is still queued or running, it
-says to poll with `profilarr_get_job`.
+Every failure of a known tool is a tool result with `isError: true`. Only an
+unknown tool name, or a request that is not a valid `tools/call`, such as one
+whose `arguments` are not an object, is a protocol error. The text says what
+failed, with everything Profilarr said about it as it sent it; an error response
+over 8 KiB is cut there. When a write may have taken effect without a usable
+answer (a timeout, a gateway's 502 or 504, or a response that could not be
+decoded), the text says to list before retrying.
 
 ## Transport
 
 The server speaks MCP over stdio: the MCP client launches `profilarr-mcp` as a
 subprocess and exchanges JSON-RPC messages on its stdin and stdout. Logs go to
-stderr.
+stderr, at `info` unless `-v` (`debug`), `-vv` (`trace`), `-q` (`warn`), `-qq`
+(`error`) or `-qqq` (off) says otherwise.
 
 ```shell
 profilarr-mcp
@@ -103,7 +104,9 @@ profilarr-mcp
 ### Destructive-tool confirmation
 
 A client that advertises form elicitation is asked to confirm a destructive
-tool using the mechanism its negotiated protocol version supports:
+tool, with what the tool does and the arguments it would run with, such as
+"Permanently unlink one configuration database. id: 7. Proceed?". The mechanism
+depends on the negotiated protocol version:
 
 - **Protocol `2026-07-28` and newer:** stateless sealed MRTR round-trip. The
   server answers with an input request and a sealed `requestState`, valid for
@@ -113,7 +116,8 @@ tool using the mechanism its negotiated protocol version supports:
 - **Protocol `2025-06-18` through `2025-11-25`:** server-initiated form
   elicitation (`elicitation/create`) with a 300 s timeout. Only an `accept`
   answer with `confirm: true` runs the tool; decline, cancel, timeout, or
-  elicitation error returns a `confirmation_declined` tool error.
+  elicitation error returns a `confirmation_declined` tool error. Cancelling
+  the tool call ends the wait for an answer, and a later one runs nothing.
 
 `[mcp] confirm_destructive` (or `PROFILARR_MCP_CONFIRM_DESTRUCTIVE`) chooses
 the mode:
@@ -137,7 +141,8 @@ settings described under Configuration.
 
 Configure the upstream client with `PROFILARR_BASE_URL` and
 `PROFILARR_API_KEY`; MCP-specific settings use the `[mcp]` table and the
-`PROFILARR_MCP_*` namespace. Without an API key the server still starts:
+`PROFILARR_MCP_*` namespace. An unknown key inside `[mcp]` stops the server
+from starting. Without an API key the server still starts:
 `profilarr_get_health` works, and every other tool returns a tool error
 saying no API key is configured, without sending a request.
 

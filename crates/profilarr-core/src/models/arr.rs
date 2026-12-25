@@ -1,14 +1,12 @@
-//! Connected Arr instances and custom-format scoring models.
+//! Connected Arr instances.
 //!
 //! [`ArrInstance`] describes a configured service identified by [`ArrType`].
-//! [`CustomFormatRef`] and [`ScoreBreakdownItem`] provide compact custom-format
-//! data used by related API responses.
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use super::ArrInstanceId;
 use super::wire_enum::wire_enum;
-use super::{ArrInstanceId, CustomFormatId};
 
 wire_enum! {
     open
@@ -62,18 +60,16 @@ pub struct ArrInstance {
     pub library_last_refreshed_at: Option<Timestamp>,
     /// Records the version found by the last successful probe, such as `5.0.0.2569`.
     ///
-    /// Remains absent before a successful probe; Profilarr v2.3.0 and later report it,
-    /// and older v2 servers omit it.
+    /// Absent before a successful probe, and from servers older than v2.3.0.
     pub detected_version: Option<String>,
     /// Names the detected application API version, such as `v3` or `v5`.
     ///
-    /// Remains absent before a successful probe; Profilarr v2.3.0 and later report it,
-    /// and older v2 servers omit it.
+    /// Absent before a successful probe, when the instance has no unversioned
+    /// `/api` route, and from servers older than v2.3.0.
     pub detected_api: Option<String>,
     /// Records when the last successful version probe ran.
     ///
-    /// Remains absent before a successful probe; Profilarr v2.3.0 and later report it,
-    /// and older v2 servers omit it.
+    /// Absent before a successful probe, and from servers older than v2.3.0.
     #[serde(default, with = "crate::models::timestamp::option")]
     #[cfg_attr(
         feature = "schema",
@@ -94,27 +90,6 @@ pub struct ArrInstance {
         schemars(with = "String", extend("format" = "date-time"))
     )]
     pub updated_at: Timestamp,
-}
-
-/// Identifies a custom format without embedding its complete definition.
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct CustomFormatRef {
-    /// Identifies the custom format in Profilarr's database.
-    pub id: Option<CustomFormatId>,
-    /// Provides the custom format's display name.
-    pub name: String,
-}
-
-/// Associates a custom format with its contribution to a quality-profile score.
-#[derive(Debug, Clone, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ScoreBreakdownItem {
-    /// Names the custom format contributing to the score.
-    pub name: String,
-    /// Records the score assigned by the quality profile.
-    pub score: i64,
 }
 
 #[cfg(test)]
@@ -183,6 +158,10 @@ mod tests {
                 arr_wire(&serde_json::json!(value))
             );
         }
+    }
+
+    #[test]
+    fn enabled_rejects_anything_but_zero_and_one() {
         for wire in [serde_json::json!(2), serde_json::json!(true)] {
             serde_json::from_value::<super::ArrInstance>(arr_wire(&wire)).unwrap_err();
         }

@@ -171,9 +171,10 @@ fn build() -> Result<ProfilarrClient> {
 ```
 
 Without `.api_key(..)` the client is keyless: `client.system().health()` works
-and every other call returns `Error::MissingApiKey` without sending a request.
-`.http_client(..)` accepts your own `reqwest::Client`, which must be built with
-`redirect::Policy::none()`. For a route without a typed method,
+and every other typed call returns `Error::MissingApiKey` without sending a
+request.
+`.http_client(..)` takes your own `reqwest::ClientBuilder`, for a proxy or a
+certificate of your own; redirects are never followed. For a route without a typed method,
 `client.request(Method::GET, ["api", "v1", "arr"]).send::<serde_json::Value>()`
 sends a raw request with the same encoding, redirect and error handling.
 
@@ -191,8 +192,9 @@ and separates transport failures (`Http`, `Timeout`), authentication
 `RateLimited`, `Redirected`, `SetupIncomplete`), input rejected before sending
 (`InvalidInput`), job outcomes (`JobFailed`, `JobCancelled`, `JobTimedOut`),
 `Config`, `Io` and `Deserialization`. `Error::is_not_found`,
-`Error::is_timeout` and `Error::outcome_unknown` (the request may have reached
-Profilarr) answer the common questions without matching on variants. Text taken
+`Error::is_timeout` and `Error::outcome_unknown` (Profilarr may have handled the
+request, as after a timeout or a gateway's 502 or 504) answer the common
+questions without matching on variants. Text taken
 from a response is passed on as Profilarr sent it.
 
 ## CLI
@@ -201,7 +203,7 @@ The `profilarr` binary is organised as noun-verb commands:
 
 | Command | Verbs |
 | --- | --- |
-| `profilarr system` | `health` (public server health), `status` (aggregate status, including active and queued jobs), `openapi` (the complete served OpenAPI document) |
+| `profilarr system` | `health` (public server health), `status` (aggregate status, including active and queued jobs), `openapi` (the served OpenAPI document; complete with `--output json`) |
 | `profilarr arr-instances` | `list` |
 | `profilarr databases` | `list`, `get`, `create`, `update`, `delete`, `sync` |
 | `profilarr jobs` | `get`, `wait` |
@@ -222,9 +224,13 @@ Lists print as tables, single resources (`databases get`, `jobs get`,
 `status`, `settings get`, ...) as key/value cards with nested values as
 sub-cards and sub-tables, and CSV as one row per item with booleans as
 `true`/`false`. Tables show booleans as `Yes`/`No`, fit the terminal width
-(cutting a long cell to one line ending in `…`) and print in full when stdout
-is not a terminal. Colour appears only on a terminal, and follows `NO_COLOR`
-and `CLICOLOR_FORCE`. `system openapi --output json` prints the served document;
+(cutting a long cell to one line ending in `…`) and print long cells whole when
+stdout is not a terminal, though always cut at a line break and without the
+escape sequences and invisible control characters the data holds; JSON and CSV
+carry the data exactly. Help, logs, tables and `error:` messages are coloured on
+a terminal unless `NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` is set;
+`CLICOLOR_FORCE=1` colours them everywhere. `profilarr:` messages are never
+coloured. `system openapi --output json` prints the served document;
 `table` and `csv` list its operations (method, path, summary). Data goes to
 stdout and logs and errors to stderr, so JSON and CSV output is safe to pipe.
 
@@ -246,10 +252,12 @@ and `settings update` (lowering retention deletes older archives) ask
 `Proceed? [y/N]` on stderr when stdin is a terminal, and anything but `y` or
 `yes` aborts with exit code 1 before any request. Without a terminal they are
 refused with exit code 2 unless `-y`/`--yes` is given.
-`backups download` requires `--force` to replace an existing destination.
-Downloads are written beside the destination and persisted only after the
-transfer succeeds. See the [CLI crate README](crates/profilarr-cli/README.md)
-for every command.
+`backups download` saves to the `--dest` file, or under the backup's own name in
+the `--dest` directory or the current one, and requires `--force` to replace an
+existing file. Downloads are written beside the destination and persisted only
+after the transfer succeeds; Ctrl-C removes the partial file. On Unix only its
+owner can read a saved archive (mode 0600). See the
+[CLI crate README](crates/profilarr-cli/README.md) for every command.
 
 ### Exit codes
 
@@ -259,12 +267,18 @@ for every command.
 | `1` | Runtime failure: configuration, transport, authentication or API error, or a failed or cancelled job |
 | `2` | Usage error: unknown command, a group without a verb, missing or invalid argument, input rejected before any request, or a destructive command without a terminal or `--yes` |
 | `3` | A check reported failure: `health` found Profilarr `unhealthy` (the report is still printed) |
-| `4` | Queued: `databases sync` or `backups create` without `--wait`, or a job wait that timed out while the job is still queued or running |
+| `4` | Queued: `databases sync` or `backups create` without `--wait`, a job wait that timed out while the job is still queued or running, or a `--wait` that could not read the job's status |
+| `130` | Ctrl-C stopped a `backups download`, whose destination is unchanged, or a `--wait`, which does not stop the job |
 
 Errors print as `profilarr: <message>` on stderr, with everything Profilarr said
 about the failure as it sent it, then each further cause on its own indented
 line, never repeating one. Line breaks in Profilarr's text print as spaces, and
 an error response over 8 KiB is cut there.
+
+A `--wait` that ends before its job does still prints the receipt, with
+`queued` set to `true`, and names the job on stderr. When stdout cannot be
+written, for example on a full disk, that is reported first and codes `3`, `4`
+and `130` are kept.
 
 ### Shell completions
 
@@ -376,7 +390,9 @@ The config file is `--config <path>`, else `PROFILARR_CONFIG`, else
 winning API key source is read, so a lower layer's secret file is never opened.
 A winning source that is set but empty or whitespace-only, such as
 `PROFILARR_API_KEY=""` or an empty secret file, is an error naming that source;
-it never falls through to a lower layer. Configuration errors name the file,
+it never falls through to a lower layer. An unknown key inside `[log]` or
+`[http]` is an error, as is one inside `[mcp]` for the MCP server, the only one
+to read that table; an unknown top-level name is ignored. Configuration errors name the file,
 line and column or the variable, but never quote a configured value.
 `base_url` must be an `http` or `https` URL without user information; its
 query and fragment are dropped and any path prefix is kept. A `localhost` or
@@ -386,8 +402,10 @@ be reached through a proxy whose own URL is `https`. Connecting is
 limited to a fixed 10 s. The request timeout bounds each whole request,
 including its body; the
 transfer timeout replaces it for backup download, backup upload and database
-creation. A timeout error names the setting to raise. A timed-out database
-creation may still have succeeded, so list databases before retrying.
+creation. Both are whole seconds above zero. A timeout error names the setting
+to raise. A timed-out write may still have succeeded, so look before retrying;
+for `databases create`, `databases sync`, `backups create` and `backups upload`
+the CLI names the command that tells. A `PROFILARR_*` variable that is not UTF-8 is an error.
 
 ## Logging
 
@@ -396,12 +414,16 @@ Both binaries log to stderr, never stdout.
 - **CLI.** The level is `-v`/`-q` when given (`-v` warn, `-vv` info, `-vvv`
   debug, `-vvvv` trace, `-q` silent), else `[log] level` /
   `PROFILARR_LOG_LEVEL`, else `error`; a configured value that is not a level
-  prints one warning and is ignored. Events from `profilarr_core` and
-  `profilarr_cli` are logged, coloured only when stderr is a terminal and
-  `NO_COLOR` is unset.
-- **MCP server.** The level is `-v`/`-q` when given, else `[log] level` /
+  prints one warning and is ignored, as does an invalid `RUST_LOG`. Events from
+  `profilarr_core` and `profilarr_cli` are logged, coloured under the same
+  rules as the CLI's other output.
+- **MCP server.** The level is `-v`/`-q` when given (`-v` debug, `-vv` trace,
+  `-q` warn, `-qq` error, `-qqq` silent), else `[log] level` /
   `PROFILARR_LOG_LEVEL`, else `info`; a configured value that is not a level
-  logs one warning and falls back to `info`. Debug and trace events of the
+  logs one warning and falls back to `info`, and an invalid `RUST_LOG` logs one
+  too. Events are coloured on a terminal unless `NO_COLOR` or `CLICOLOR=0` is
+  set. With `TERM=dumb`, or on Unix no `TERM`, they are coloured only when
+  `CLICOLOR=1` or `CI` is set. `CLICOLOR_FORCE=1` colours them everywhere. Debug and trace events of the
   `rmcp` library can quote whole MCP messages, which can carry a token, so they
   are never logged, whatever the level or `RUST_LOG`. A configuration error
   prints one `profilarr-mcp: <message>` line and exits with status 1.

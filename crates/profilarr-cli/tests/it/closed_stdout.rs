@@ -18,13 +18,6 @@ fn disk_full() -> io::Error {
     io::Error::from_raw_os_error(28)
 }
 
-fn assert_exit(actual: std::process::ExitCode, expected: u8) {
-    assert_eq!(
-        format!("{actual:?}"),
-        format!("{:?}", std::process::ExitCode::from(expected))
-    );
-}
-
 #[test]
 fn health_keeps_its_exit_status_when_stdout_is_closed() {
     for status in ["healthy", "degraded", "unhealthy"] {
@@ -44,13 +37,13 @@ fn health_keeps_its_exit_status_when_stdout_is_closed() {
             )),
         );
         for format in ["table", "json", "csv"] {
-            let (code, err) = run_failing(&["--output", format, "health"], &upstream, broken_pipe);
+            let ran = run_failing(&["--output", format, "health"], &upstream, broken_pipe);
             if status == "unhealthy" {
-                assert_exit(code, 3);
-                assert_eq!(err, "profilarr: Profilarr reports status unhealthy\n");
+                ran.assert_code(3);
+                assert_eq!(ran.err, "profilarr: Profilarr reports status unhealthy\n");
             } else {
-                assert_exit(code, 0);
-                assert_eq!(err, "");
+                ran.assert_code(0);
+                assert_eq!(ran.err, "");
             }
         }
         assert_eq!(upstream.requests().len(), 3);
@@ -85,9 +78,9 @@ const DATA_COMMANDS: [[&str; 4]; 6] = [
 fn data_and_openapi_closed_pipe_are_successful() {
     let upstream = data_upstream();
     for args in DATA_COMMANDS {
-        let (code, err) = run_failing(&args, &upstream, broken_pipe);
-        assert_exit(code, 0);
-        assert_eq!(err, "", "{args:?}");
+        let ran = run_failing(&args, &upstream, broken_pipe);
+        ran.assert_code(0);
+        assert_eq!(ran.err, "", "{args:?}");
     }
 }
 
@@ -96,9 +89,9 @@ fn data_and_openapi_closed_pipe_are_successful() {
 fn full_stdout_is_an_error_for_data_and_openapi() {
     let upstream = data_upstream();
     for args in DATA_COMMANDS {
-        let (code, err) = run_failing(&args, &upstream, disk_full);
-        assert_exit(code, 1);
-        assert!(err.starts_with("profilarr: "), "{err}");
-        assert!(err.contains("No space left on device"), "{err}");
+        let ran = run_failing(&args, &upstream, disk_full);
+        ran.assert_code(1);
+        assert!(ran.err.starts_with("profilarr: "), "{}", ran.err);
+        assert!(ran.err.contains("No space left on device"), "{}", ran.err);
     }
 }

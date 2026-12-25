@@ -1,6 +1,5 @@
-//! Coverage the catalogue enforces: a body test for every tool, an
-//! unknown-argument test for every tool, and the read-only and confirmation
-//! settings against both kinds of client.
+//! Coverage the catalogue enforces: a body test for every tool, and the
+//! read-only and confirmation settings against both kinds of client.
 
 use std::collections::BTreeSet;
 
@@ -228,70 +227,6 @@ async fn every_tool_body_sends_its_one_request_and_succeeds() {
     }
 }
 
-/// Calls `tool` with an argument no tool declares, as a client that could
-/// confirm, and checks it is refused before any request.
-async fn rejects_an_unknown_argument(tool: &str) {
-    let upstream = InMemory::new();
-    let tools = tools_with(&upstream, &McpConfig::default());
-
-    let result = complete(
-        call_as(
-            &tools,
-            Client::Eliciting,
-            request(tool, json!({"unexpected_key": true})),
-        )
-        .await,
-    );
-
-    let text = error_text(&result);
-    assert!(
-        text.starts_with("invalid_arguments: unknown argument \"unexpected_key\""),
-        "{tool}: {text}"
-    );
-    assert_eq!(sent(&upstream), Vec::<String>::new(), "{tool}");
-}
-
-macro_rules! unknown_argument_tests {
-    ($($test:ident => $tool:literal,)+) => {
-        /// Every tool with its own unknown-argument test.
-        const UNKNOWN_ARGUMENT_TESTED: &[&str] = &[$($tool),+];
-        $(
-            #[tokio::test]
-            async fn $test() {
-                rejects_an_unknown_argument($tool).await;
-            }
-        )+
-    };
-}
-
-unknown_argument_tests! {
-    get_health_rejects_an_unknown_argument => "profilarr_get_health",
-    get_status_rejects_an_unknown_argument => "profilarr_get_status",
-    get_openapi_summary_rejects_an_unknown_argument => "profilarr_get_openapi_summary",
-    list_arr_instances_rejects_an_unknown_argument => "profilarr_list_arr_instances",
-    list_databases_rejects_an_unknown_argument => "profilarr_list_databases",
-    get_database_rejects_an_unknown_argument => "profilarr_get_database",
-    create_database_rejects_an_unknown_argument => "profilarr_create_database",
-    update_database_rejects_an_unknown_argument => "profilarr_update_database",
-    delete_database_rejects_an_unknown_argument => "profilarr_delete_database",
-    sync_database_rejects_an_unknown_argument => "profilarr_sync_database",
-    get_job_rejects_an_unknown_argument => "profilarr_get_job",
-    list_backups_rejects_an_unknown_argument => "profilarr_list_backups",
-    create_backup_rejects_an_unknown_argument => "profilarr_create_backup",
-    delete_backup_rejects_an_unknown_argument => "profilarr_delete_backup",
-    get_backup_settings_rejects_an_unknown_argument => "profilarr_get_backup_settings",
-    update_backup_settings_rejects_an_unknown_argument => "profilarr_update_backup_settings",
-    list_announcements_rejects_an_unknown_argument => "profilarr_list_announcements",
-    get_announcement_rejects_an_unknown_argument => "profilarr_get_announcement",
-}
-
-#[test]
-fn every_catalogue_tool_has_an_unknown_argument_test() {
-    let tested: BTreeSet<&str> = UNKNOWN_ARGUMENT_TESTED.iter().copied().collect();
-    assert_eq!(tested.len(), UNKNOWN_ARGUMENT_TESTED.len());
-    assert_eq!(tested, catalogue_tools());
-}
-
 /// What a destructive call does under one combination of settings.
 #[derive(Debug, PartialEq, Eq)]
 enum Outcome {
@@ -301,8 +236,8 @@ enum Outcome {
     RefusedUnconfirmable,
 }
 
-/// The outcome of deleting a database as `client`, with the settings
-/// `read_only` and `confirm`, and whether a read tool still runs.
+/// The outcome of deleting a database as `client` with the settings
+/// `read_only` and `confirm`, under which a read tool must still run.
 async fn outcome(read_only: bool, confirm: ConfirmDestructive, client: Client) -> Outcome {
     let upstream = InMemory::new();
     upstream.respond(

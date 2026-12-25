@@ -38,10 +38,10 @@ pub(crate) struct Globals {
     #[command(flatten)]
     pub(crate) connection: Connection,
 
-    /// Logging verbosity. Default reports only errors; `-v` warn, `-vv` info,
-    /// `-vvv` debug, `-vvvv` trace; `-q` silences output. Without these
-    /// flags, `PROFILARR_LOG_LEVEL` or `[log] level` applies. `RUST_LOG`
-    /// overrides all of them.
+    // The log level: errors by default, `-v` warn, `-vv` info, `-vvv` debug,
+    // `-vvvv` trace; `-q` turns logs off, but a failure is still printed.
+    // Without these flags, `PROFILARR_LOG_LEVEL` or `[log] level` applies.
+    // `RUST_LOG` overrides all of them. Clap shows its own help for the flags.
     #[command(flatten)]
     pub(crate) verbosity: Verbosity,
 

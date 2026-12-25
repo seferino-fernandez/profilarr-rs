@@ -17,6 +17,16 @@ pub trait Operation: Sized + 'static {
     /// The operation's names, policy, view and adapter faces.
     const SPEC: Spec;
 
+    /// Rejects parameters that cannot work, before the adapter loads
+    /// configuration, asks for a confirmation or sends a request.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`profilarr_core::Error::InvalidInput`] naming the parameter.
+    fn check(_params: &Self::Params) -> profilarr_core::Result<()> {
+        Ok(())
+    }
+
     /// Runs the operation against Profilarr.
     ///
     /// # Errors

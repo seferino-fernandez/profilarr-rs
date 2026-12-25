@@ -168,6 +168,16 @@ pub struct UpdateSettingsParams {
     pub enabled: Option<bool>,
 }
 
+impl From<UpdateSettingsParams> for BackupSettingsUpdate {
+    fn from(params: UpdateSettingsParams) -> Self {
+        Self {
+            schedule: params.schedule,
+            retention_days: params.retention_days,
+            enabled: params.enabled,
+        }
+    }
+}
+
 /// Partially updates automatic-backup settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct UpdateSettings;
@@ -189,16 +199,15 @@ impl Operation for UpdateSettings {
         ),
     };
 
+    fn check(params: &UpdateSettingsParams) -> profilarr_core::Result<()> {
+        BackupSettingsUpdate::from(*params).validate()
+    }
+
     async fn call(
         client: &ProfilarrClient,
         params: UpdateSettingsParams,
     ) -> profilarr_core::Result<Self::Output> {
-        let update = BackupSettingsUpdate {
-            schedule: params.schedule,
-            retention_days: params.retention_days,
-            enabled: params.enabled,
-        };
-        client.backups().update_settings(&update).await
+        client.backups().update_settings(&params.into()).await
     }
 }
 
@@ -211,6 +220,9 @@ impl crate::cli::CliOperation for Create {
     type Args = crate::cli::QueuedArgs<NoParams>;
     const EXAMPLES: Option<&'static str> =
         Some("Examples:\n  profilarr backups create\n  profilarr backups create --wait");
+    const MAY_HAVE_RUN: Option<&'static str> = Some(
+        "Profilarr may still have queued the backup; check with `profilarr status` and `profilarr backups list` before retrying",
+    );
 
     fn params(args: &Self::Args) -> NoParams {
         args.params

@@ -25,8 +25,8 @@ impl<'a> System<'a> {
     /// `GET /api/v1/health`
     ///
     /// Profilarr serves its health check to unauthenticated callers, so this
-    /// is the one operation a client built without an API key can send; a
-    /// configured key is still sent.
+    /// is the one typed operation a client built without an API key can send;
+    /// a configured key is still sent.
     ///
     /// # Errors
     ///

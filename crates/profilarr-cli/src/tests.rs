@@ -120,6 +120,39 @@ fn a_command_that_calls_the_api_builds_one_runtime() {
     assert_eq!(built, 1);
 }
 
+/// A name lookup that outlives its connect timeout keeps blocking a thread of
+/// the runtime; the error must not wait for it.
+#[test]
+fn a_blocked_runtime_thread_does_not_hold_back_the_result() {
+    let (release, blocked) = std::sync::mpsc::channel::<()>();
+    let client = ProfilarrClient::builder()
+        .api_key(SecretString::from("test-key"))
+        .transport(InMemory::new())
+        .build()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let code =
+        run_inner(
+            ["profilarr", "arr-instances", "list"],
+            Session::new(&MapEnv::new(), Connect::Client(client), || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                drop(runtime.spawn_blocking(move || {
+                    blocked.recv_timeout(std::time::Duration::from_secs(20))
+                }));
+                Ok(runtime)
+            }),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut &b""[..],
+        );
+    let waited = started.elapsed();
+    drop(release);
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(waited < std::time::Duration::from_secs(10), "{waited:?}");
+}
+
 #[test]
 fn every_command_accepts_every_output_format() {
     use clap::{Parser, ValueEnum};
@@ -134,9 +167,8 @@ fn every_command_accepts_every_output_format() {
             let format = format.to_possible_value().unwrap();
             let mut run_args = args.clone();
             run_args.extend(["--output".to_owned(), format.get_name().to_owned()]);
-            let cli = Cli::try_parse_from(&run_args).unwrap();
-            if let crate::cli::Command::Operation(invocation) = &cli.command {
-                assert!(invocation.check().is_ok(), "{run_args:?}");
+            if let Err(error) = Cli::try_parse_from(&run_args) {
+                panic!("{run_args:?}: {error}");
             }
         }
     }
@@ -238,8 +270,10 @@ fn wait_help_defaults_match_core() {
                 .find(|arg| arg.get_long() == Some(flag))
                 .unwrap();
             let help = argument.get_help().unwrap().to_string();
-            assert!(
-                help.contains(&format!("default: {seconds}")),
+            let (_, default) = help.split_once("(default: ").unwrap();
+            assert_eq!(
+                default.split([';', ')']).next(),
+                Some(&*seconds.to_string()),
                 "{group} {} --{flag}: {help}",
                 command.get_name()
             );
@@ -253,24 +287,33 @@ fn the_top_level_names_are_the_groups_shortcuts_and_local_commands() {
 
     use crate::cli::Command;
 
-    for name in [
-        "system",
-        "settings",
+    let expected = [
+        "announcements",
         "arr-instances",
-        "health",
-        "status",
+        "backups",
         "completions",
+        "databases",
+        "health",
+        "jobs",
         "man",
-    ] {
+        "settings",
+        "status",
+        "system",
+    ];
+    let updatable = Command::augment_subcommands_for_update(clap::Command::new("profilarr"));
+    for command in [Cli::command(), updatable] {
+        let mut names: Vec<&str> = command
+            .get_subcommands()
+            .map(clap::Command::get_name)
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, expected);
+    }
+    for name in expected {
         assert!(Command::has_subcommand(name), "{name}");
     }
     for name in ["config", "openapi", "arr", "list"] {
         assert!(!Command::has_subcommand(name), "{name}");
-    }
-    let updatable = Command::augment_subcommands_for_update(clap::Command::new("profilarr"));
-    assert_eq!(updatable.get_name(), "profilarr");
-    for name in ["settings", "health", "man"] {
-        assert!(updatable.find_subcommand(name).is_some(), "{name}");
     }
 }
 
@@ -351,7 +394,7 @@ fn a_job_still_queued_when_the_wait_times_out_exits_4() {
         ],
         client,
     );
-    assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(4)));
+    assert_eq!(code, ExitCode::from(4));
     assert_eq!(out, "");
     assert_eq!(
         err,

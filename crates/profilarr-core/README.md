@@ -39,7 +39,8 @@ if let Some(job_id) = created.job_id {
 
 Without the configuration loader, build a client with [`ProfilarrClient::builder`].
 A client built without an API key is keyless: `system().health()` works, and
-every other operation returns `Error::MissingApiKey` without sending a request.
+every other typed operation returns `Error::MissingApiKey` without sending a
+request.
 
 ```rust
 use std::time::Duration;
@@ -58,9 +59,10 @@ let client = ProfilarrClient::builder()
 # Ok::<(), Error>(())
 ```
 
-`.http_client(..)` sends every request through a `reqwest::Client` you built;
-build it with `redirect::Policy::none()`, because the API key is then attached
-to each request and a client that follows redirects would forward it.
+`.http_client(..)` builds the HTTP client from your own `reqwest::ClientBuilder`,
+with its proxy, certificate and connect settings. The API key, user agent and
+timeouts are set on top, and redirects are never followed, because reqwest would
+forward the key.
 
 For a route without a typed method, [`ProfilarrClient::request`] builds a raw
 request. Each segment is percent-encoded, `.` and `..` are rejected before
@@ -78,15 +80,17 @@ let arr = client
 # }
 ```
 
-Response models decode tolerantly. String enums such as `JobStatus` and
-`ArrType` keep a value this client does not know in an `Other(String)` variant
-and send it back unchanged; `ConflictStrategy` and `BackupSchedule`, which are
-sent in requests, reject unknown values. Timestamps are
+Response models decode tolerantly. String enums such as `JobStatus`,
+`CurrentConflictStrategy` and `CurrentBackupSchedule` keep a value this client
+does not know in an `Other(String)` variant and send it back unchanged, and a
+backup's file name is the text Profilarr sent. Requests are strict:
+`ConflictStrategy`, `BackupSchedule`, `BackupName` and `BackupUploadName`
+reject any other value when they are parsed. Timestamps are
 `jiff::Timestamp`, decoded from RFC 3339 or Profilarr's
 `YYYY-MM-DD HH:MM:SS` UTC form. Identifiers are validated newtypes
-(`JobId`, `DatabaseId`, `ArrInstanceId`, `CustomFormatId`, `AnnouncementId`).
-Every response model implements `Default`, a missing or `null` field decodes
-as `None`, and `None` is never serialized.
+(`JobId`, `DatabaseId`, `ArrInstanceId`, `AnnouncementId`).
+Every response model implements `Default`, an optional field that is missing or
+`null` decodes as `None`, and `None` is never serialized.
 
 The `schema` feature derives `schemars::JsonSchema` on the models, and the
 `clap` feature implements `clap::ValueEnum` on the string enums with their wire
@@ -151,8 +155,9 @@ HTTP timeouts are configured under `[http]` or through the environment:
 | Request: each whole request, including the response body | `timeout_secs` | `PROFILARR_HTTP_TIMEOUT_SECS` | 30 s |
 | Transfer: replaces the request timeout for backup download, backup upload, and database creation only | `transfer_timeout_secs` | `PROFILARR_HTTP_TRANSFER_TIMEOUT_SECS` | 300 s |
 
-Establishing a connection is limited to a fixed 10 s. Exceeding a total
-timeout returns `Error::Timeout`, which names the setting to raise. A timed-out database creation may still have linked the
+Both are whole seconds above zero. Establishing a connection is limited to a
+fixed 10 s. Exceeding a total timeout returns `Error::Timeout`, which names the
+setting to raise. A timed-out database creation may still have linked the
 database.
 
 ## Cancellation

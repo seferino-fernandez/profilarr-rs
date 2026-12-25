@@ -1,0 +1,94 @@
+id: use-assert-matches
+snapshots:
+  "fn f() {\n    assert!(\n        matches!(value, Some(_)),\n        \"{value:?}\"\n    );\n}\n":
+    labels:
+    - source: |-
+        assert!(
+                matches!(value, Some(_)),
+                "{value:?}"
+            )
+      style: primary
+      start: 13
+      end: 81
+    - source: assert
+      style: secondary
+      start: 13
+      end: 19
+    - source: |-
+        (
+                matches!(value, Some(_)),
+                "{value:?}"
+            )
+      style: secondary
+      start: 20
+      end: 81
+  "fn f() { assert!(matches!(value, Some(_)) && other); }":
+    labels:
+    - source: assert!(matches!(value, Some(_)) && other)
+      style: primary
+      start: 9
+      end: 51
+    - source: assert
+      style: secondary
+      start: 9
+      end: 15
+    - source: (matches!(value, Some(_)) && other)
+      style: secondary
+      start: 16
+      end: 51
+  "fn f() { assert!(matches!(value, Some(_))); }":
+    labels:
+    - source: assert!(matches!(value, Some(_)))
+      style: primary
+      start: 9
+      end: 42
+    - source: assert
+      style: secondary
+      start: 9
+      end: 15
+    - source: (matches!(value, Some(_)))
+      style: secondary
+      start: 16
+      end: 42
+  "fn f() { assert!(matches!(value, Some(_)), \"{value:?}\"); }":
+    labels:
+    - source: assert!(matches!(value, Some(_)), "{value:?}")
+      style: primary
+      start: 9
+      end: 55
+    - source: assert
+      style: secondary
+      start: 9
+      end: 15
+    - source: (matches!(value, Some(_)), "{value:?}")
+      style: secondary
+      start: 16
+      end: 55
+  "fn f() { debug_assert!(matches!(value, Some(_))); }":
+    labels:
+    - source: debug_assert!(matches!(value, Some(_)))
+      style: primary
+      start: 9
+      end: 48
+    - source: debug_assert
+      style: secondary
+      start: 9
+      end: 21
+    - source: (matches!(value, Some(_)))
+      style: secondary
+      start: 22
+      end: 48
+  "fn f() { std::assert!(matches!(value, Some(_))); }":
+    labels:
+    - source: std::assert!(matches!(value, Some(_)))
+      style: primary
+      start: 9
+      end: 47
+    - source: std::assert
+      style: secondary
+      start: 9
+      end: 20
+    - source: (matches!(value, Some(_)))
+      style: secondary
+      start: 21
+      end: 47

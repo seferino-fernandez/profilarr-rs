@@ -1,14 +1,15 @@
 //! The checks every tool call passes before it runs, in order: the
-//! read-only gate, undeclared argument keys, decoding, then confirmation.
+//! read-only gate, undeclared argument keys, decoding and checking the
+//! arguments, then confirmation.
 //! Each check runs before anything with an effect, so a malformed call never
 //! prompts the user and a refused call never reaches Profilarr.
 
-use rmcp::model::{CallToolRequestParams, InputRequiredResult};
+use rmcp::model::{CallToolRequestParams, ElicitRequestParams, InputRequiredResult};
 use serde_json::Value;
 
 use super::arguments::undeclared_key;
 use super::catalogue::{ToolEntry, ToolFuture};
-use super::confirm::ConfirmationChannel;
+use super::confirm::{ConfirmationChannel, form_params};
 use super::handler::AppTools;
 use crate::config::ConfirmDestructive;
 
@@ -20,7 +21,8 @@ pub(super) enum Admitted<'a> {
     ConfirmMrtr(InputRequiredResult),
     /// Ask a `2025-06-18..2025-11-25` client to confirm via `elicitation/create`, then run.
     ConfirmLegacy {
-        tool_name: String,
+        /// The question to ask.
+        prompt: ElicitRequestParams,
         call: ToolFuture<'a>,
     },
 }
@@ -46,7 +48,7 @@ impl AppTools {
         mut request: CallToolRequestParams,
         channel: ConfirmationChannel,
     ) -> Result<Admitted<'_>, String> {
-        if self.read_only && !entry.read_only {
+        if self.0.read_only && !entry.read_only {
             return Err(format!(
                 "read_only: the server runs in read-only mode, and {} modifies Profilarr",
                 request.name
@@ -64,16 +66,18 @@ impl AppTools {
                 request.name
             )),
             Gate::AskMrtr => match request.request_state.as_deref() {
-                None => Ok(Admitted::ConfirmMrtr(
-                    self.confirmations.request(&request, &arguments)?,
-                )),
+                None => Ok(Admitted::ConfirmMrtr(self.0.confirmations.request(
+                    &request.name,
+                    form_params(&request.name, entry.effect, &arguments)?,
+                    &arguments,
+                )?)),
                 Some(sealed) => {
-                    self.confirmations.verify(sealed, &request, &arguments)?;
+                    self.0.confirmations.verify(sealed, &request, &arguments)?;
                     Ok(Admitted::Run(call))
                 }
             },
             Gate::AskLegacy => Ok(Admitted::ConfirmLegacy {
-                tool_name: request.name.into_owned(),
+                prompt: form_params(&request.name, entry.effect, &arguments)?,
                 call,
             }),
         }
@@ -83,7 +87,7 @@ impl AppTools {
         if !entry.needs_confirm {
             return Gate::Run;
         }
-        match (self.confirm_destructive, channel) {
+        match (self.0.confirm_destructive, channel) {
             (ConfirmDestructive::Off, _)
             | (ConfirmDestructive::Auto, ConfirmationChannel::None) => Gate::Run,
             (ConfirmDestructive::Auto | ConfirmDestructive::Require, ConfirmationChannel::Mrtr) => {

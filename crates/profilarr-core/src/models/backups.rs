@@ -1,9 +1,10 @@
 //! Backup archive metadata, automatic scheduling, and settings updates.
 //!
 //! [`BackupFile`] describes stored archives, while [`BackupSettings`] reports
-//! automatic-backup behavior. Build a partial [`BackupSettingsUpdate`] and call
-//! [`BackupSettingsUpdate::validate`](crate::models::BackupSettingsUpdate::validate)
-//! before sending it to Profilarr.
+//! automatic-backup behavior. [`BackupSettingsUpdate`] changes some of it.
+//!
+//! Requests take the strict [`BackupName`], [`BackupUploadName`] and
+//! [`BackupSchedule`]; responses carry whatever Profilarr sent.
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -22,11 +23,13 @@ wire_enum! {
     /// Parsing accepts only the exact lowercase wire spelling.
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::{Error, models::BackupSchedule};
     ///
     /// let value = BackupSchedule::Hourly;
     /// assert_eq!(value.to_string().parse::<BackupSchedule>()?, value);
-    /// assert!(matches!("Hourly".parse::<BackupSchedule>(), Err(Error::InvalidInput { .. })));
+    /// assert_matches!("Hourly".parse::<BackupSchedule>(), Err(Error::InvalidInput { .. }));
     /// # Ok::<(), Error>(())
     /// ```
     #[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Hash)]
@@ -43,30 +46,53 @@ wire_enum! {
     }
 }
 
+wire_enum! {
+    open
+    /// Reports how often Profilarr creates automatic backups.
+    ///
+    /// An update takes the strict [`BackupSchedule`] instead; parse one from
+    /// [`Self::as_str`] to send a reported schedule back.
+    #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+    pub enum CurrentBackupSchedule {
+        /// Runs an automatic backup every hour.
+        Hourly => "hourly",
+        /// Runs an automatic backup every day.
+        #[default]
+        Daily => "daily",
+        /// Runs an automatic backup every week.
+        Weekly => "weekly",
+        /// Runs an automatic backup every month.
+        Monthly => "monthly",
+    }
+}
+
 /// Reports whether `value` is one `.tar.gz` path segment that cannot climb
-/// out of Profilarr's backup directory.
+/// out of Profilarr's backup directory and holds no control character.
 fn is_tar_gz_segment(value: &str) -> bool {
     value.ends_with(".tar.gz")
         && !value.contains('/')
         && !value.contains('\\')
         && !value.contains("..")
+        && !value.contains(char::is_control)
 }
 
 /// Names a backup archive stored by Profilarr: a single `backup-*.tar.gz`
-/// path segment.
+/// path segment without control characters.
 ///
 /// Download and deletion take this type, so an unsafe name is rejected when
-/// it is parsed or decoded, before any request is built.
+/// it is parsed, before any request is built.
 ///
 /// ```
+/// use std::assert_matches;
+///
 /// use profilarr_core::{Error, models::BackupName};
 ///
 /// let name: BackupName = "backup-2026-07-21.tar.gz".parse()?;
 /// assert_eq!(name.as_str(), "backup-2026-07-21.tar.gz");
-/// assert!(matches!(
+/// assert_matches!(
 ///     "backup-../../etc.tar.gz".parse::<BackupName>(),
 ///     Err(Error::InvalidInput { field: "filename", .. })
-/// ));
+/// );
 /// # Ok::<(), Error>(())
 /// ```
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -85,7 +111,8 @@ impl BackupName {
 impl TryFrom<String> for BackupName {
     type Error = Error;
 
-    /// Accepts a single `backup-*.tar.gz` path segment.
+    /// Accepts a single `backup-*.tar.gz` path segment without control
+    /// characters.
     ///
     /// # Errors
     ///
@@ -97,7 +124,8 @@ impl TryFrom<String> for BackupName {
         } else {
             Err(Error::InvalidInput {
                 field: "filename",
-                message: "must be a single backup-*.tar.gz path segment".to_string(),
+                message: "must be a single backup-*.tar.gz path segment without control characters"
+                    .to_string(),
             })
         }
     }
@@ -106,7 +134,8 @@ impl TryFrom<String> for BackupName {
 impl std::str::FromStr for BackupName {
     type Err = Error;
 
-    /// Parses a single `backup-*.tar.gz` path segment.
+    /// Parses a single `backup-*.tar.gz` path segment without control
+    /// characters.
     ///
     /// # Errors
     ///
@@ -129,20 +158,23 @@ impl std::fmt::Display for BackupName {
     }
 }
 
-/// Names a backup archive to upload: a single `*.tar.gz` path segment.
+/// Names a backup archive to upload: a single `*.tar.gz` path segment without
+/// control characters.
 ///
 /// Profilarr accepts uploads under any archive name and may store them under
 /// a different one, so this rule is looser than [`BackupName`].
 ///
 /// ```
+/// use std::assert_matches;
+///
 /// use profilarr_core::{Error, models::BackupUploadName};
 ///
 /// let name: BackupUploadName = "Source-Backup.tar.gz".parse()?;
 /// assert_eq!(name.as_str(), "Source-Backup.tar.gz");
-/// assert!(matches!(
+/// assert_matches!(
 ///     "archive.zip".parse::<BackupUploadName>(),
 ///     Err(Error::InvalidInput { field: "filename", .. })
-/// ));
+/// );
 /// # Ok::<(), Error>(())
 /// ```
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -161,7 +193,8 @@ impl BackupUploadName {
 impl TryFrom<String> for BackupUploadName {
     type Error = Error;
 
-    /// Accepts a single `*.tar.gz` path segment.
+    /// Accepts a single `*.tar.gz` path segment without control
+    /// characters.
     ///
     /// # Errors
     ///
@@ -173,7 +206,8 @@ impl TryFrom<String> for BackupUploadName {
         } else {
             Err(Error::InvalidInput {
                 field: "filename",
-                message: "must be a single .tar.gz path segment".to_string(),
+                message: "must be a single .tar.gz path segment without control characters"
+                    .to_string(),
             })
         }
     }
@@ -182,7 +216,8 @@ impl TryFrom<String> for BackupUploadName {
 impl std::str::FromStr for BackupUploadName {
     type Err = Error;
 
-    /// Parses a single `*.tar.gz` path segment.
+    /// Parses a single `*.tar.gz` path segment without control
+    /// characters.
     ///
     /// # Errors
     ///
@@ -211,8 +246,9 @@ impl std::fmt::Display for BackupUploadName {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupFile {
-    /// Names the stored archive used by download and deletion operations.
-    pub filename: Option<BackupName>,
+    /// Names the stored archive as Profilarr reports it. Parse it as a
+    /// [`BackupName`] to download or delete the archive.
+    pub filename: Option<String>,
     /// Records the archive modification time used as its creation time.
     #[serde(with = "crate::models::timestamp")]
     #[cfg_attr(
@@ -242,8 +278,9 @@ pub struct BackupCreateResponse {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupUploadResponse {
-    /// Names the stored archive, which may differ from the uploaded name.
-    pub filename: Option<BackupUploadName>,
+    /// Names the stored archive, which may differ from the uploaded name. Parse
+    /// it as a [`BackupName`] to download or delete the archive.
+    pub filename: Option<String>,
     /// Measures the stored archive size in bytes.
     pub size: i64,
     /// Provides the server-formatted archive size for display.
@@ -263,8 +300,8 @@ pub struct DeleteBackupResponse {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupSettings {
-    /// Selects the cadence used when automatic backups are enabled.
-    pub schedule: BackupSchedule,
+    /// Reports the cadence used when automatic backups are enabled.
+    pub schedule: CurrentBackupSchedule,
     /// Sets how many days archives remain before automatic cleanup.
     pub retention_days: i64,
     /// Controls whether Profilarr creates backups automatically.
@@ -295,6 +332,8 @@ impl BackupSettingsUpdate {
     /// # Examples
     ///
     /// ```
+    /// use std::assert_matches;
+    ///
     /// use profilarr_core::Error;
     /// use profilarr_core::models::BackupSettingsUpdate;
     ///
@@ -305,13 +344,13 @@ impl BackupSettingsUpdate {
     /// update.validate()?;
     ///
     /// let error = BackupSettingsUpdate::default().validate();
-    /// assert!(matches!(
+    /// assert_matches!(
     ///     error,
     ///     Err(Error::InvalidInput {
     ///         field: "backup settings",
     ///         ..
     ///     })
-    /// ));
+    /// );
     /// # Ok::<(), Error>(())
     /// ```
     ///
@@ -341,15 +380,18 @@ impl BackupSettingsUpdate {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::{BackupName, BackupSchedule, BackupSettingsUpdate, BackupUploadName};
     use crate::Error;
 
     /// Names that break exactly one shared segment rule each.
-    const UNSAFE_SEGMENTS: [&str; 4] = [
+    const UNSAFE_SEGMENTS: [&str; 5] = [
         "backup-2026-07-21.zip",
         "backup-a/b.tar.gz",
         "backup-a\\b.tar.gz",
         "backup-a..b.tar.gz",
+        "backup-a\tb.tar.gz",
     ];
 
     #[test]
@@ -375,9 +417,11 @@ mod tests {
             .chain(["not-a-backup.tar.gz", "backup-../../etc.tar.gz"])
         {
             let error = value.parse::<BackupName>().unwrap_err();
-            assert!(
-                matches!(&error, Error::InvalidInput { field: "filename", message } if message.contains("backup-*.tar.gz")),
-                "{value}: {error}"
+            assert_matches!(
+                &error,
+                Error::InvalidInput { field: "filename", message }
+                    if message.contains("backup-*.tar.gz"),
+                "{value}"
             );
             serde_json::from_value::<BackupName>(serde_json::json!(value)).unwrap_err();
         }
@@ -403,9 +447,11 @@ mod tests {
     fn upload_name_rejects_unsafe_names() {
         for value in UNSAFE_SEGMENTS.into_iter().chain(["../../etc/passwd"]) {
             let error = value.parse::<BackupUploadName>().unwrap_err();
-            assert!(
-                matches!(&error, Error::InvalidInput { field: "filename", message } if message.contains(".tar.gz path segment")),
-                "{value}: {error}"
+            assert_matches!(
+                &error,
+                Error::InvalidInput { field: "filename", message }
+                    if message.contains(".tar.gz path segment"),
+                "{value}"
             );
             serde_json::from_value::<BackupUploadName>(serde_json::json!(value)).unwrap_err();
         }
@@ -427,6 +473,43 @@ mod tests {
     }
 
     #[test]
+    fn responses_accept_a_file_name_no_request_would_send() {
+        for filename in ["../old backup.zip", "backup-a\tb.tar.gz", ""] {
+            let listed = serde_json::json!({
+                "filename": filename,
+                "created": "2026-07-21T12:00:00Z",
+                "size": 10,
+                "sizeFormatted": "10 B"
+            });
+            let file: super::BackupFile = serde_json::from_value(listed.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&file).unwrap(), listed);
+
+            let stored = serde_json::json!({
+                "filename": filename,
+                "size": 10,
+                "sizeFormatted": "10 B"
+            });
+            let upload: super::BackupUploadResponse =
+                serde_json::from_value(stored.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&upload).unwrap(), stored);
+        }
+    }
+
+    #[test]
+    fn settings_keep_a_schedule_this_client_does_not_know() {
+        let wire = serde_json::json!({
+            "schedule": "fortnightly",
+            "retentionDays": 30,
+            "enabled": true,
+            "includeDatabase": true,
+            "compressionEnabled": true
+        });
+        let settings: super::BackupSettings = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(settings.schedule.to_string(), "fortnightly");
+        assert_eq!(serde_json::to_value(&settings).unwrap(), wire);
+    }
+
+    #[test]
     fn settings_update_sends_only_present_fields() {
         let update = BackupSettingsUpdate {
             schedule: Some(BackupSchedule::Weekly),
@@ -444,20 +527,33 @@ mod tests {
         assert!(error.to_string().contains("at least one"));
     }
 
-    #[test]
-    fn settings_update_bounds_retention() {
-        for retention_days in [0, 366] {
-            let update = BackupSettingsUpdate {
-                retention_days: Some(retention_days),
-                ..BackupSettingsUpdate::default()
-            };
-            assert!(update.validate().is_err());
-        }
-        let update = BackupSettingsUpdate {
-            retention_days: Some(365),
+    /// An update that changes only the retention duration.
+    fn retention(days: i64) -> BackupSettingsUpdate {
+        BackupSettingsUpdate {
+            retention_days: Some(days),
             ..BackupSettingsUpdate::default()
-        };
-        update.validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn settings_update_accepts_the_shortest_and_longest_retention() {
+        for days in [1, 365] {
+            retention(days).validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn settings_update_rejects_retention_just_outside_the_bounds() {
+        for days in [0, 366] {
+            assert_matches!(
+                retention(days).validate(),
+                Err(Error::InvalidInput {
+                    field: "retention_days",
+                    ..
+                }),
+                "{days}"
+            );
+        }
     }
 
     #[test]
@@ -480,13 +576,13 @@ mod tests {
     fn schedule_rejects_non_wire_spellings() {
         for value in ["Hourly", "", "never"] {
             let error = value.parse::<BackupSchedule>().unwrap_err();
-            assert!(matches!(
+            assert_matches!(
                 &error,
                 Error::InvalidInput {
                     field: "schedule",
                     ..
                 }
-            ));
+            );
             let message = error.to_string();
             assert!(message.contains(&format!("{value:?}")));
             for variant in [

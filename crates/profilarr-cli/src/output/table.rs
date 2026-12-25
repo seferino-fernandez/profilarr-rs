@@ -4,9 +4,11 @@ use std::io::{self, Write};
 
 use comfy_table::{Attribute, Cell, ContentArrangement, Row, Table};
 
+use super::cell::without_escapes;
 use super::{Look, TableWidth};
 
-/// Builds a table of `rows` under `headers`.
+/// Builds a table of `rows` under `headers`, each stripped of escape
+/// sequences.
 ///
 /// On a bounded width a cell too long for its column is cut to one line
 /// ending in `…`; a cell holding a line break is cut there at any width.
@@ -29,7 +31,7 @@ pub(crate) fn table(headers: &[&str], rows: Vec<Vec<String>>, look: Look) -> Tab
         table.enforce_styling();
     }
     table.set_header(headers.iter().map(|header| {
-        let cell = Cell::new(header);
+        let cell = Cell::new(without_escapes(header));
         if look.colour {
             cell.add_attribute(Attribute::Bold)
         } else {
@@ -37,7 +39,12 @@ pub(crate) fn table(headers: &[&str], rows: Vec<Vec<String>>, look: Look) -> Tab
         }
     }));
     for cells in rows {
-        let mut row = Row::from(cells);
+        let mut row = Row::from(
+            cells
+                .iter()
+                .map(|cell| without_escapes(cell))
+                .collect::<Vec<_>>(),
+        );
         row.max_height(1);
         table.add_row(row);
     }

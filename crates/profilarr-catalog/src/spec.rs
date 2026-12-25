@@ -19,7 +19,8 @@ pub struct Spec {
     pub policy: Policy,
     /// Which adapters expose the operation, and as what.
     pub adapters: Adapters,
-    /// How a table or CSV shows the operation's output.
+    /// How a table or CSV shows the operation's output. The CLI shows a
+    /// receipt instead for a write that reports one.
     pub view: View,
 }
 
@@ -30,7 +31,7 @@ pub struct Spec {
 /// including `Some(false)` for reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Policy {
-    /// The operation changes no state anywhere.
+    /// The operation changes no state in Profilarr.
     pub read_only: bool,
     /// The operation removes or overwrites something that already exists.
     /// `Some(true)` is what both adapters confirm before running.
@@ -140,9 +141,6 @@ pub struct CliFace {
     pub name: &'static str,
     /// A top-level command that runs the operation outside its group.
     pub shortcut: Option<Shortcut>,
-    /// An explicit position among the group's commands; otherwise the
-    /// catalogue order decides.
-    pub display_order: Option<usize>,
 }
 
 /// A top-level command that runs an operation outside its group.

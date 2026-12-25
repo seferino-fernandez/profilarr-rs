@@ -8,7 +8,7 @@ use profilarr_catalog::Column;
 use serde_json::{Map, Value};
 
 use super::Look;
-use super::cell::{Medium, cell, is_plain};
+use super::cell::{Medium, cell, is_plain, without_escapes};
 use super::table::table;
 
 const INDENT: &str = "  ";
@@ -26,7 +26,11 @@ pub(crate) fn write_card(
     look: Look,
 ) -> io::Result<()> {
     let Some(object) = value.as_object() else {
-        return writeln!(out, "{}", cell(Some(value), Medium::Table));
+        return writeln!(
+            out,
+            "{}",
+            without_escapes(&cell(Some(value), Medium::Table))
+        );
     };
     let top_level: Vec<(&str, &str)> = columns
         .iter()
@@ -78,7 +82,8 @@ fn write_entries(
             | Value::String(_) => {
                 let pad = " ".repeat(width.saturating_sub(label.chars().count()));
                 let continuation = format!("\n{indent}{}{INDENT}", " ".repeat(width));
-                let text = cell(Some(value), Medium::Table).replace('\n', &continuation);
+                let text =
+                    without_escapes(&cell(Some(value), Medium::Table)).replace('\n', &continuation);
                 writeln!(
                     out,
                     "{}",
@@ -129,6 +134,10 @@ fn write_sub_table(
                 .collect()
         })
         .collect();
+    let look = Look {
+        width: look.width.minus(indent.len()),
+        ..look
+    };
     for line in table(&headers, rows, look).lines() {
         writeln!(out, "{indent}{line}")?;
     }
@@ -174,7 +183,7 @@ fn write_items(
 fn label(key: &str) -> String {
     let mut words: Vec<String> = Vec::new();
     let mut previous_lower = false;
-    for character in key.chars() {
+    for character in without_escapes(key).chars() {
         if character == '_' || character == '-' {
             words.push(String::new());
             previous_lower = false;
@@ -212,7 +221,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{label, write_card};
-    use crate::output::{Look, PLAIN};
+    use crate::output::{Look, PLAIN, TableWidth};
 
     fn card(value: &Value, columns: &[Column], look: Look) -> String {
         let mut out = Vec::new();
@@ -268,6 +277,20 @@ mod tests {
                 "Runs 2  a\n",
                 "Tags     a, b\n",
             )
+        );
+    }
+
+    #[test]
+    fn an_indented_sub_table_stays_within_the_width() {
+        let value = json!({"runs": [{"output": "x".repeat(90)}]});
+        let look = Look {
+            width: TableWidth::Columns(40),
+            ..PLAIN
+        };
+        let rendered = card(&value, &[], look);
+        assert!(
+            rendered.lines().all(|line| line.chars().count() <= 40),
+            "{rendered}"
         );
     }
 

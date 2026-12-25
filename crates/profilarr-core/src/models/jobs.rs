@@ -121,6 +121,8 @@ pub struct JobResponse {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use serde_json::json;
 
     use super::{JobId, JobResponse, JobRunStatus, JobSource, JobStatus};
@@ -148,29 +150,38 @@ mod tests {
     }
 
     #[test]
-    fn job_times_read_every_emitted_spelling_and_omit_absent_ones() {
+    fn job_times_read_every_emitted_spelling() {
         let job: JobResponse = serde_json::from_value(json!({
             "id": 45,
             "jobType": "backup.create",
             "status": "success",
             "source": "manual",
-            "createdAt": "2026-07-21T12:00:00Z",
+            "createdAt": "2026-07-21 12:00:00",
             "startedAt": "2026-07-21T12:00:01.250Z",
-            "finishedAt": null,
-            "result": null
+            "finishedAt": "2026-07-21T12:00:02Z"
         }))
         .unwrap();
-        assert_eq!(
-            serde_json::to_value(&job).unwrap(),
-            json!({
-                "id": 45,
-                "jobType": "backup.create",
-                "status": "success",
-                "source": "manual",
-                "createdAt": "2026-07-21T12:00:00Z",
-                "startedAt": "2026-07-21T12:00:01.250Z"
-            })
-        );
+        let wire = serde_json::to_value(&job).unwrap();
+        assert_eq!(wire["createdAt"], "2026-07-21T12:00:00Z");
+        assert_eq!(wire["startedAt"], "2026-07-21T12:00:01.250Z");
+        assert_eq!(wire["finishedAt"], "2026-07-21T12:00:02Z");
+    }
+
+    #[test]
+    fn a_queued_job_omits_its_absent_times_and_result() {
+        let mut wire = json!({
+            "id": 45,
+            "jobType": "backup.create",
+            "status": "queued",
+            "source": "manual",
+            "createdAt": "2026-07-21T12:00:00Z"
+        });
+        let expected = wire.clone();
+        for absent in ["startedAt", "finishedAt", "result"] {
+            wire[absent] = json!(null);
+        }
+        let job: JobResponse = serde_json::from_value(wire).unwrap();
+        assert_eq!(serde_json::to_value(&job).unwrap(), expected);
     }
 
     #[test]
@@ -191,20 +202,20 @@ mod tests {
     #[test]
     fn job_id_rejects_zero_and_negative_values() {
         for value in [0, -1, i64::MIN] {
-            assert!(matches!(
+            assert_matches!(
                 JobId::try_from(value),
                 Err(Error::InvalidInput {
                     field: "job id",
                     ..
                 })
-            ));
-            assert!(matches!(
+            );
+            assert_matches!(
                 value.to_string().parse::<JobId>(),
                 Err(Error::InvalidInput {
                     field: "job id",
                     ..
                 })
-            ));
+            );
             serde_json::from_value::<JobId>(serde_json::json!(value)).unwrap_err();
         }
         for value in ["", "abc", "1.5", "+-1"] {

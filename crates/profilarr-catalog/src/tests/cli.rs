@@ -1,10 +1,13 @@
 //! The CLI-only argument types.
 
-use std::time::Duration;
+use std::assert_matches;
 
-use profilarr_core::JobWaitOptions;
+use profilarr_core::Error;
 
-use crate::cli::WaitFlags;
+use super::operations::assert_unset_values_inherit;
+use crate::Operation;
+use crate::cli::{CliOperation, Report, WaitFlags};
+use crate::ops::NoParams;
 
 fn flags(wait: bool, poll_interval: Option<u64>, timeout: Option<u64>) -> WaitFlags {
     WaitFlags {
@@ -15,27 +18,29 @@ fn flags(wait: bool, poll_interval: Option<u64>, timeout: Option<u64>) -> WaitFl
 }
 
 #[test]
-#[expect(
-    clippy::assertions_on_result_states,
-    reason = "these cases assert rejection without depending on error details"
-)]
 fn wait_options_inherit_each_unset_default() {
-    let defaults = JobWaitOptions::default();
-    for poll in [None, Some(7)] {
-        for timeout in [None, Some(19)] {
-            let options = flags(true, poll, timeout).options().unwrap().unwrap();
-            assert_eq!(
-                options.poll_interval(),
-                poll.map_or(defaults.poll_interval(), Duration::from_secs)
-            );
-            assert_eq!(
-                options.timeout(),
-                timeout.map_or(defaults.timeout(), Duration::from_secs)
-            );
-        }
-    }
-    assert!(flags(true, Some(0), None).options().is_err());
-    assert!(flags(true, None, Some(0)).options().is_err());
+    assert_unset_values_inherit(|poll_interval, timeout| {
+        let options = flags(true, poll_interval, timeout).options();
+        options.unwrap().unwrap()
+    });
+}
+
+#[test]
+fn wait_options_reject_zero() {
+    assert_matches!(
+        flags(true, Some(0), None).options(),
+        Err(Error::InvalidInput {
+            field: "poll_interval",
+            ..
+        })
+    );
+    assert_matches!(
+        flags(true, None, Some(0)).options(),
+        Err(Error::InvalidInput {
+            field: "timeout",
+            ..
+        })
+    );
 }
 
 #[test]
@@ -47,8 +52,6 @@ fn without_wait_there_are_no_options() {
 fn only_an_unhealthy_report_fails_the_health_check() {
     use profilarr_core::models::{HealthCheckResponse, HealthStatus};
 
-    use crate::cli::{CliOperation, Report};
-    use crate::ops::NoParams;
     use crate::ops::system::Health;
 
     for (status, expected) in [
@@ -68,24 +71,21 @@ fn only_an_unhealthy_report_fails_the_health_check() {
 }
 
 #[test]
-#[expect(
-    clippy::assertions_on_result_states,
-    reason = "these cases assert acceptance or rejection without depending on error details"
-)]
 fn an_upload_is_checked_by_its_file_name_alone() {
-    use crate::cli::CliOperation;
     use crate::ops::backups::{Upload, UploadParams};
 
     let check = |path: &str| Upload::check(&UploadParams { path: path.into() });
-    assert!(check("/nowhere/backup-1.tar.gz").is_ok());
-    assert!(check("/nowhere/archive.zip").is_err());
+    check("/nowhere/backup-1.tar.gz").unwrap();
+    assert_matches!(
+        check("/nowhere/archive.zip"),
+        Err(Error::InvalidInput { field: "path", .. })
+    );
 }
 
 #[test]
 fn settings_update_passes_its_arguments_through() {
     use profilarr_core::models::BackupSchedule;
 
-    use crate::cli::CliOperation;
     use crate::ops::backups::{UpdateSettings, UpdateSettingsParams};
 
     let args = UpdateSettingsParams {

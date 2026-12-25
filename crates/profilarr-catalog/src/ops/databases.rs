@@ -110,6 +110,14 @@ impl Operation for Get {
     }
 }
 
+/// The `--help` text of `databases create --pat`.
+#[cfg(feature = "cli")]
+const CREATE_PAT_HELP: &str = "GitHub personal access token; needs a Git author name and email\n\nA token on the command line shows in process listings such as `ps`.";
+
+/// The `--help` text of `databases update --pat`.
+#[cfg(feature = "cli")]
+const UPDATE_PAT_HELP: &str = "Replacement GitHub personal access token; needs a Git author name or email in the same update\n\nA token on the command line shows in process listings such as `ps`.";
+
 /// The repository to link, and how to synchronize it.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "cli", derive(clap::Args))]
@@ -122,17 +130,18 @@ pub struct CreateDatabaseParams {
     /// Git repository URL.
     #[cfg_attr(feature = "cli", arg(long))]
     pub repository_url: String,
-    /// Branch to clone; omit to use the remote default.
+    /// Branch to clone; omit to use the remote default, or `v2` for
+    /// Dictionarry-Hub/database.
     #[cfg_attr(feature = "cli", arg(long))]
     pub branch: Option<String>,
-    /// GitHub personal access token.
-    #[cfg_attr(feature = "cli", arg(long = "pat", value_parser = clap::builder::TypedValueParser::map(clap::builder::StringValueParser::new(), SecretString::from)))]
+    /// GitHub personal access token; needs a Git author name and email.
+    #[cfg_attr(feature = "cli", arg(long = "pat", long_help = CREATE_PAT_HELP, value_parser = clap::builder::TypedValueParser::map(clap::builder::StringValueParser::new(), SecretString::from)))]
     #[cfg_attr(feature = "mcp", schemars(with = "Option<String>"))]
     pub personal_access_token: Option<SecretString>,
-    /// Git author name, required by some token-authenticated repositories.
+    /// Git author name, required with a personal access token.
     #[cfg_attr(feature = "cli", arg(long))]
     pub git_user_name: Option<String>,
-    /// Git author email, required by some token-authenticated repositories.
+    /// Git author email, required with a personal access token.
     #[cfg_attr(feature = "cli", arg(long))]
     pub git_user_email: Option<String>,
     /// Auto-sync interval in minutes; defaults to zero, manual only.
@@ -143,7 +152,7 @@ pub struct CreateDatabaseParams {
     #[cfg_attr(feature = "cli", arg(long))]
     #[serde(default)]
     pub auto_pull: bool,
-    /// Force writes into local user operations.
+    /// Force writes into local user operations; needs a personal access token.
     #[cfg_attr(feature = "cli", arg(long))]
     #[serde(default)]
     pub local_ops_enabled: bool,
@@ -210,8 +219,9 @@ pub struct UpdateDatabaseParams {
     /// Replacement display name.
     #[cfg_attr(feature = "cli", arg(long))]
     pub name: Option<String>,
-    /// Replacement GitHub personal access token.
-    #[cfg_attr(feature = "cli", arg(long = "pat", value_parser = clap::builder::TypedValueParser::map(clap::builder::StringValueParser::new(), SecretString::from)))]
+    /// Replacement GitHub personal access token; needs a Git author name or
+    /// email in the same update.
+    #[cfg_attr(feature = "cli", arg(long = "pat", long_help = UPDATE_PAT_HELP, value_parser = clap::builder::TypedValueParser::map(clap::builder::StringValueParser::new(), SecretString::from)))]
     #[cfg_attr(feature = "mcp", schemars(with = "Option<String>"))]
     pub personal_access_token: Option<SecretString>,
     /// Replacement Git author name.
@@ -227,12 +237,29 @@ pub struct UpdateDatabaseParams {
     /// Replacement automatic-pull state.
     #[cfg_attr(feature = "cli", arg(long))]
     pub auto_pull: Option<bool>,
-    /// Replacement local-operations state.
+    /// Replacement local-operations state; enabling it needs a personal access
+    /// token in the same update.
     #[cfg_attr(feature = "cli", arg(long))]
     pub local_ops_enabled: Option<bool>,
-    /// Replacement conflict policy.
+    /// Replacement conflict policy; with a personal access token it also needs
+    /// local operations enabled in the same update.
     #[cfg_attr(feature = "cli", arg(long, value_enum))]
     pub conflict_strategy: Option<ConflictStrategy>,
+}
+
+impl From<UpdateDatabaseParams> for UpdateDatabaseInput {
+    fn from(params: UpdateDatabaseParams) -> Self {
+        Self {
+            name: params.name,
+            personal_access_token: params.personal_access_token,
+            git_user_name: params.git_user_name,
+            git_user_email: params.git_user_email,
+            sync_strategy: params.sync_strategy,
+            auto_pull: params.auto_pull,
+            local_ops_enabled: params.local_ops_enabled,
+            conflict_strategy: params.conflict_strategy,
+        }
+    }
 }
 
 /// Partially updates one linked configuration database.
@@ -255,21 +282,15 @@ impl Operation for Update {
         ),
     };
 
+    fn check(params: &UpdateDatabaseParams) -> profilarr_core::Result<()> {
+        UpdateDatabaseInput::from(params.clone()).validate()
+    }
+
     async fn call(
         client: &ProfilarrClient,
         params: UpdateDatabaseParams,
     ) -> profilarr_core::Result<Self::Output> {
-        let input = UpdateDatabaseInput {
-            name: params.name,
-            personal_access_token: params.personal_access_token,
-            git_user_name: params.git_user_name,
-            git_user_email: params.git_user_email,
-            sync_strategy: params.sync_strategy,
-            auto_pull: params.auto_pull,
-            local_ops_enabled: params.local_ops_enabled,
-            conflict_strategy: params.conflict_strategy,
-        };
-        client.databases().update(params.id, &input).await
+        client.databases().update(params.id, &params.into()).await
     }
 }
 
@@ -352,7 +373,7 @@ cli_shows!(List, Get);
 impl crate::cli::CliOperation for Create {
     type Args = CreateDatabaseParams;
     const EXAMPLES: Option<&'static str> = Some(
-        "Examples:\n  profilarr databases create --name Community --repository-url https://github.com/example/database\n  profilarr databases create --name Mine --repository-url https://github.com/example/private --pat \"$TOKEN\" --auto-pull",
+        "Examples:\n  profilarr databases create --name Community --repository-url https://github.com/example/database\n  profilarr databases create --name Mine --repository-url https://github.com/example/private --pat \"$TOKEN\" --git-user-name \"Your Name\" --git-user-email you@example.com --auto-pull",
     );
     const MAY_HAVE_RUN: Option<&'static str> = Some(
         "Profilarr may still have created the database; check with `profilarr databases list` before retrying",
@@ -413,6 +434,9 @@ impl crate::cli::CliOperation for Sync {
     type Args = crate::cli::QueuedArgs<DatabaseParams>;
     const EXAMPLES: Option<&'static str> = Some(
         "Examples:\n  profilarr databases sync 3\n  profilarr databases sync 3 --wait --timeout 600",
+    );
+    const MAY_HAVE_RUN: Option<&'static str> = Some(
+        "Profilarr may still have queued the sync; check with `profilarr status` before retrying",
     );
 
     fn params(args: &Self::Args) -> DatabaseParams {

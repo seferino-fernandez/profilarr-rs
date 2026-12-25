@@ -2,20 +2,18 @@
 //! support for string enums.
 //!
 //! `open` enums keep an unrecognized value in `Other` so a response never
-//! fails to decode because Profilarr added a state. `closed` enums reject
-//! unknown values. `request` enums are closed and inline their closed value
-//! list into a containing schema, so a schema consumer can reject an unknown
-//! value before any request is sent.
-//!
-//! Each variant names its wire spelling and, after `|`, any aliases that
-//! decode to it; the variant always serializes as its first spelling.
+//! fails to decode because Profilarr added a state. They are
+//! `#[non_exhaustive]`, so naming that state later breaks no caller. `request`
+//! enums reject unknown values and inline their value list into a containing
+//! schema, so a schema consumer can reject an unknown value before any request
+//! is sent.
 
 macro_rules! wire_enum {
     (open $(#[$meta:meta])* $vis:vis enum $name:ident {
-        $($(#[$variant_meta:meta])* $variant:ident => $wire:literal $(| $alias:literal)*),+ $(,)?
+        $($(#[$variant_meta:meta])* $variant:ident => $wire:literal),+ $(,)?
     }) => {
-        $crate::models::wire_enum::wire_enum!(@define [$(#[$meta])*] $vis $name {
-            $($(#[$variant_meta])* $variant => $wire $(| $alias)*),+
+        $crate::models::wire_enum::wire_enum!(@define [$(#[$meta])* #[non_exhaustive]] $vis $name {
+            $($(#[$variant_meta])* $variant => $wire),+
         } {
             /// Keeps a value this client does not recognize exactly as received.
             #[serde(untagged)]
@@ -27,7 +25,7 @@ macro_rules! wire_enum {
 
             fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
                 Ok(match value {
-                    $($wire $(| $alias)* => Self::$variant,)+
+                    $($wire => Self::$variant,)+
                     other => Self::Other(other.to_owned()),
                 })
             }
@@ -47,31 +45,17 @@ macro_rules! wire_enum {
             }
         }
     };
-    (closed $field:literal $(#[$meta:meta])* $vis:vis enum $name:ident {
-        $($(#[$variant_meta:meta])* $variant:ident => $wire:literal $(| $alias:literal)*),+ $(,)?
-    }) => {
-        $crate::models::wire_enum::wire_enum!(@closed $field false [$(#[$meta])*] $vis $name {
-            $($(#[$variant_meta])* $variant => $wire $(| $alias)*),+
-        });
-    };
     (request $field:literal $(#[$meta:meta])* $vis:vis enum $name:ident {
-        $($(#[$variant_meta:meta])* $variant:ident => $wire:literal $(| $alias:literal)*),+ $(,)?
+        $($(#[$variant_meta:meta])* $variant:ident => $wire:literal),+ $(,)?
     }) => {
-        $crate::models::wire_enum::wire_enum!(@closed $field true [$(#[$meta])*] $vis $name {
-            $($(#[$variant_meta])* $variant => $wire $(| $alias)*),+
-        });
-    };
-    (@closed $field:literal $inline:literal [$($meta:tt)*] $vis:vis $name:ident {
-        $($(#[$variant_meta:meta])* $variant:ident => $wire:literal $(| $alias:literal)*),+
-    }) => {
-        $crate::models::wire_enum::wire_enum!(@define [$($meta)*] $vis $name {
-            $($(#[$variant_meta])* $variant => $wire $(| $alias)*),+
+        $crate::models::wire_enum::wire_enum!(@define [$(#[$meta])*] $vis $name {
+            $($(#[$variant_meta])* $variant => $wire),+
         } {} [] []);
 
         impl std::str::FromStr for $name {
             type Err = $crate::Error;
 
-            /// Parses an exact wire spelling or alias.
+            /// Parses an exact wire spelling.
             ///
             /// # Errors
             ///
@@ -79,7 +63,7 @@ macro_rules! wire_enum {
             /// naming every accepted spelling for any other value.
             fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
                 match value {
-                    $($wire $(| $alias)* => Ok(Self::$variant),)+
+                    $($wire => Ok(Self::$variant),)+
                     _ => Err($crate::Error::InvalidInput {
                         field: $field,
                         message: format!(
@@ -94,7 +78,7 @@ macro_rules! wire_enum {
         #[cfg(feature = "schema")]
         impl schemars::JsonSchema for $name {
             fn inline_schema() -> bool {
-                $inline
+                true
             }
 
             fn schema_name() -> std::borrow::Cow<'static, str> {
@@ -110,14 +94,14 @@ macro_rules! wire_enum {
         }
     };
     (@define [$($meta:tt)*] $vis:vis $name:ident {
-        $($(#[$variant_meta:meta])* $variant:ident => $wire:literal $(| $alias:literal)*),+
+        $($(#[$variant_meta:meta])* $variant:ident => $wire:literal),+
     } {$($other:tt)*} [$($as_str:tt)*] [$($possible:tt)*]) => {
         $($meta)*
         #[derive(serde::Serialize, serde::Deserialize)]
         $vis enum $name {
             $(
                 $(#[$variant_meta])*
-                #[serde(rename = $wire $(, alias = $alias)*)]
+                #[serde(rename = $wire)]
                 $variant,
             )+
             $($other)*
@@ -148,9 +132,7 @@ macro_rules! wire_enum {
 
             fn to_possible_value(&self) -> Option<clap::builder::PossibleValue> {
                 match self {
-                    $(Self::$variant => Some(
-                        clap::builder::PossibleValue::new($wire)$(.alias($alias))*
-                    ),)+
+                    $(Self::$variant => Some(clap::builder::PossibleValue::new($wire)),)+
                     $($possible)*
                 }
             }
@@ -162,6 +144,8 @@ pub(crate) use wire_enum;
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use serde_json::json;
 
     use crate::Error;
@@ -172,16 +156,7 @@ mod tests {
         enum Phase {
             #[default]
             Idle => "idle",
-            InProgress => "in_progress" | "inProgress" | "running",
-        }
-    }
-
-    super::wire_enum! {
-        closed "phase"
-        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-        enum StrictPhase {
-            Idle => "idle",
-            InProgress => "in_progress" | "inProgress",
+            InProgress => "in_progress",
         }
     }
 
@@ -205,72 +180,48 @@ mod tests {
     }
 
     #[test]
-    fn open_form_decodes_aliases_and_sends_the_primary_spelling() {
-        for wire in ["in_progress", "inProgress", "running"] {
-            let phase: Phase = serde_json::from_value(json!(wire)).unwrap();
-            assert_eq!(phase, Phase::InProgress, "{wire}");
-            assert_eq!(wire.parse::<Phase>(), Ok(Phase::InProgress), "{wire}");
-            assert_eq!(serde_json::to_value(&phase).unwrap(), json!("in_progress"));
-        }
-        assert_eq!(Phase::Idle.to_string(), "idle");
-        assert_eq!(Phase::default(), Phase::Idle);
+    fn open_form_round_trips_known_values() {
+        let phase: Phase = serde_json::from_value(json!("in_progress")).unwrap();
+        assert_eq!(phase, Phase::InProgress);
+        assert_eq!("in_progress".parse::<Phase>(), Ok(Phase::InProgress));
+        assert_eq!(serde_json::to_value(&phase).unwrap(), json!("in_progress"));
+        assert_eq!(Phase::default().to_string(), "idle");
     }
 
     #[test]
-    fn closed_forms_reject_unknown_values_with_invalid_input() {
-        let error = "paused".parse::<StrictPhase>().unwrap_err();
-        assert!(
-            matches!(&error, Error::InvalidInput { field: "phase", message }
-                if message == "\"paused\" is not one of idle, in_progress"),
-            "{error}"
+    fn request_form_rejects_unknown_values_with_invalid_input() {
+        assert_matches!(
+            "Fast".parse::<Mode>(),
+            Err(Error::InvalidInput { field: "mode", message })
+                if message == "\"Fast\" is not one of fast, slow"
         );
-        let request_error = "Fast".parse::<Mode>().unwrap_err();
-        assert!(
-            matches!(&request_error, Error::InvalidInput { field: "mode", message }
-                if message == "\"Fast\" is not one of fast, slow"),
-            "{request_error}"
-        );
-        serde_json::from_value::<StrictPhase>(json!("paused")).unwrap_err();
         serde_json::from_value::<Mode>(json!("Fast")).unwrap_err();
     }
 
     #[test]
-    fn closed_forms_round_trip_known_values_and_aliases() {
-        assert_eq!(
-            "inProgress".parse::<StrictPhase>().unwrap(),
-            StrictPhase::InProgress
-        );
-        assert_eq!(
-            serde_json::from_value::<StrictPhase>(json!("inProgress")).unwrap(),
-            StrictPhase::InProgress
-        );
-        assert_eq!(
-            serde_json::to_value(StrictPhase::InProgress).unwrap(),
-            json!("in_progress")
-        );
-        assert_eq!(StrictPhase::Idle.to_string(), "idle");
+    fn request_form_round_trips_known_values() {
         assert_eq!("slow".parse::<Mode>().unwrap(), Mode::Slow);
+        assert_eq!(
+            serde_json::from_value::<Mode>(json!("fast")).unwrap(),
+            Mode::Fast
+        );
+        assert_eq!(serde_json::to_value(Mode::Slow).unwrap(), json!("slow"));
         assert_eq!(Mode::Slow.as_str(), "slow");
     }
 
     #[cfg(feature = "clap")]
     #[test]
-    fn value_enum_offers_known_spellings_with_aliases() {
+    fn value_enum_offers_known_spellings() {
         use clap::ValueEnum;
 
         assert_eq!(Phase::value_variants(), &[Phase::Idle, Phase::InProgress]);
         assert_eq!(Phase::Other("paused".into()).to_possible_value(), None);
-        assert_eq!(Phase::from_str("running", false), Ok(Phase::InProgress));
         let names: Vec<_> = Mode::value_variants()
             .iter()
             .filter_map(ValueEnum::to_possible_value)
             .map(|value| value.get_name().to_owned())
             .collect();
         assert_eq!(names, ["fast", "slow"]);
-        assert_eq!(
-            StrictPhase::from_str("inProgress", false),
-            Ok(StrictPhase::InProgress)
-        );
     }
 
     #[cfg(feature = "schema")]
@@ -283,10 +234,10 @@ mod tests {
             json!(["idle", "in_progress"])
         );
         assert_eq!(
-            serde_json::to_value(schemars::schema_for!(StrictPhase)).unwrap()["enum"],
-            json!(["idle", "in_progress"])
+            serde_json::to_value(schemars::schema_for!(Mode)).unwrap()["enum"],
+            json!(["fast", "slow"])
         );
-        assert!(!StrictPhase::inline_schema());
+        assert!(!Phase::inline_schema());
         assert!(Mode::inline_schema());
         assert_eq!(Mode::schema_name(), "Mode");
         assert_eq!(Phase::schema_name(), "Phase");
