@@ -174,8 +174,8 @@ jobs:
   dupes:
     runs-on: ubuntu-latest
     env:
-      JSCPD_VERSION: '5.4.2'
-      JSCPD_SHA512: '78098a2f1c7ea483845f8959df8d820828cbe5bbdff9ade076669a5475e2188c7666bdf32a4177d9891fb8ddac0af0ae8b923fc277a5cbcd17b11bd55453b8ed'
+      JSCPD_VERSION: '5.4.4'
+      JSCPD_SHA512: 'c668c82f444a622e21d2a710fc0d67684b2b42b75b66bd49d64a14a2df723d88bf1e11dcabd3ff98e37f026515faf012fc0c1888b3d1e69d4f6e913a9878f55b'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
