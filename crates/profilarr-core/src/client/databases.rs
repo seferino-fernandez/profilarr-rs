@@ -158,8 +158,9 @@ impl<'a> Databases<'a> {
     /// # Errors
     ///
     /// Returns the [shared request errors](crate::Error#shared-request-errors).
-    /// If the response is lost or cannot be decoded, synchronization may already be queued; inspect jobs
-    /// before retrying.
+    /// If the response is lost or cannot be decoded, synchronization may already
+    /// be queued; check the job counts and the database's last synchronization in
+    /// [`System::status`](crate::System::status) before retrying.
     ///
     /// # Cancel safety
     ///
